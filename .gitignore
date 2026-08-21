@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Node
+node_modules/
+.next/
+out/
+dist/
+coverage/
+playwright-report/
+test-results/
+
+# Environment
+.env
+.env.local
+!.env.example
+!.env.local.example
+
+# Superpowers runtime
+.superpowers/brainstorm/
+
+# Claude / Playwright local runtime
+.claude/
+.playwright-mcp/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

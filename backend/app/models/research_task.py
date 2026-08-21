@@ -1,0 +1,46 @@
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import DateTime, String, func
+from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base
+from app.db.enums import value_enum
+from app.models.enums import TaskStatus
+
+
+class ResearchTask(Base):
+    __tablename__ = "research_tasks"
+
+    task_id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
+    industry_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    region: Mapped[str] = mapped_column(String(255), nullable=False)
+    time_range: Mapped[str] = mapped_column(String(255), nullable=False)
+    research_goal: Mapped[str] = mapped_column(String(2000), nullable=False)
+    target_audience: Mapped[str] = mapped_column(String(255), nullable=False)
+    exclusion_scope: Mapped[str] = mapped_column(String(2000), nullable=False)
+    status: Mapped[TaskStatus] = mapped_column(value_enum(TaskStatus, "task_status"), nullable=False)
+    created_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    workspace: Mapped["SharedWorkspace | None"] = relationship(back_populates="task", uselist=False, cascade="all, delete-orphan")
+    plans: Mapped[list["ResearchPlan"]] = relationship(back_populates="task", cascade="all, delete-orphan")
+    confirmations: Mapped[list["PlanConfirmation"]] = relationship(back_populates="task", cascade="all, delete-orphan")
+    agent_runs: Mapped[list["AgentRun"]] = relationship(back_populates="task", cascade="all, delete-orphan")
+    artifacts: Mapped[list["WorkspaceArtifact"]] = relationship(back_populates="task", cascade="all, delete-orphan")
+    operation_logs: Mapped[list["OperationLog"]] = relationship(back_populates="task", cascade="all, delete-orphan")
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("status", TaskStatus.CREATED)
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+
+from app.models.agent_run import AgentRun
+from app.models.operation_log import OperationLog
+from app.models.plan_confirmation import PlanConfirmation
+from app.models.research_plan import ResearchPlan
+from app.models.shared_workspace import SharedWorkspace
+from app.models.workspace_artifact import WorkspaceArtifact

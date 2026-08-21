@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+from sqlalchemy.dialects.postgresql import JSONB
+
+from app.db.base import Base
+from app.models.agent_run import AgentRun
+from app.models.operation_log import OperationLog
+from app.models.plan_confirmation import PlanConfirmation
+from app.models.research_plan import ResearchPlan
+from app.models.research_task import ResearchTask
+from app.models.shared_workspace import SharedWorkspace
+from app.models.workspace_artifact import WorkspaceArtifact
+
+
+def test_research_task_defaults_to_created() -> None:
+    task = ResearchTask(
+        industry_name="新能源",
+        region="中国",
+        time_range="2024-2025",
+        research_goal="评估行业机会",
+        target_audience="投资团队",
+        exclusion_scope="不包含海外市场",
+        created_by="user-1",
+    )
+
+    assert task.status.value == "created"
+
+
+def test_research_task_can_have_one_shared_workspace() -> None:
+    task = ResearchTask(
+        industry_name="新能源",
+        region="中国",
+        time_range="2024-2025",
+        research_goal="评估行业机会",
+        target_audience="投资团队",
+        exclusion_scope="不包含海外市场",
+        created_by="user-1",
+    )
+    workspace = SharedWorkspace(task=task)
+
+    assert task.workspace is workspace
+    assert workspace.init_status.value == "pending"
+
+
+def test_research_plan_stores_five_hypotheses_and_belongs_to_task() -> None:
+    task = ResearchTask(
+        industry_name="新能源",
+        region="中国",
+        time_range="2024-2025",
+        research_goal="评估行业机会",
+        target_audience="投资团队",
+        exclusion_scope="不包含海外市场",
+        created_by="user-1",
+    )
+    hypotheses = [{"id": index, "statement": f"假设 {index}"} for index in range(1, 6)]
+    plan = ResearchPlan(
+        task=task,
+        hypotheses=hypotheses,
+        outline={"sections": ["市场规模", "竞争格局"]},
+        agent_split={"chief_architect": "规划"},
+        stage_plan=["规划", "确认"],
+    )
+
+    assert plan.task is task
+    assert len(plan.hypotheses) == 5
+    assert plan.status.value == "draft"
+
+
+def test_plan_confirmation_schema_accepts_only_supported_actions() -> None:
+    from app.models.enums import ConfirmationAction
+    from app.schemas.research_plan import PlanConfirmationCreate
+
+    for action in ConfirmationAction:
+        confirmation = PlanConfirmationCreate(
+            plan_id="550e8400-e29b-41d4-a716-446655440000",
+            action=action,
+            comment="用户意见",
+            confirmed_by="user-1",
+        )
+        assert confirmation.action is action
+
+
+def test_key_foreign_key_relationships_are_declared() -> None:
+    task = ResearchTask(
+        industry_name="新能源",
+        region="中国",
+        time_range="2024-2025",
+        research_goal="评估行业机会",
+        target_audience="投资团队",
+        exclusion_scope="不包含海外市场",
+        created_by="user-1",
+    )
+    workspace = SharedWorkspace(task=task)
+    plan = ResearchPlan(task=task)
+    confirmation = PlanConfirmation(task=task, plan=plan, action="confirm", confirmed_by="user-1")
+    run = AgentRun(task=task, agent_id="chief_architect")
+    artifact = WorkspaceArtifact(workspace=workspace, task=task, artifact_type="outline")
+    log = OperationLog(task=task, actor_id="user-1", action="create", target_type="task")
+
+    assert confirmation.task is task
+    assert confirmation.plan is plan
+    assert run.task is task
+    assert artifact.workspace is workspace
+    assert artifact.task is task
+    assert log.task is task
+
+
+def test_all_required_tables_use_postgresql_jsonb_for_structured_fields() -> None:
+    expected_columns = {
+        "shared_workspaces": {"pool_statuses"},
+        "research_plans": {"hypotheses", "outline", "agent_split", "stage_plan"},
+        "agent_runs": {"input_summary", "output_summary"},
+        "workspace_artifacts": {"metadata"},
+        "operation_logs": {"details"},
+    }
+
+    for table_name, column_names in expected_columns.items():
+        table = Base.metadata.tables[table_name]
+        for column_name in column_names:
+            assert isinstance(table.c[column_name].type, JSONB)
+
+
+def test_all_domain_tables_are_present() -> None:
+    assert {
+        "research_tasks",
+        "shared_workspaces",
+        "research_plans",
+        "plan_confirmations",
+        "agent_runs",
+        "workspace_artifacts",
+        "operation_logs",
+    }.issubset(Base.metadata.tables)
