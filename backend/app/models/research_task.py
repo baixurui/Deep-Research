@@ -29,6 +29,8 @@ class ResearchTask(Base):
     plans: Mapped[list["ResearchPlan"]] = relationship(back_populates="task", cascade="all, delete-orphan")
     confirmations: Mapped[list["PlanConfirmation"]] = relationship(back_populates="task", cascade="all, delete-orphan")
     sources: Mapped[list["Source"]] = relationship(back_populates="task", cascade="all, delete-orphan")
+    source_discovery_runs: Mapped[list["SourceDiscoveryRun"]] = relationship(back_populates="task", cascade="all, delete-orphan")
+    source_discovery_candidates: Mapped[list["SourceDiscoveryCandidate"]] = relationship(back_populates="task", cascade="all, delete-orphan")
     evidence_items: Mapped[list["Evidence"]] = relationship(back_populates="task", cascade="all, delete-orphan")
     report_drafts: Mapped[list["ReportDraft"]] = relationship(back_populates="task", cascade="all, delete-orphan")
     citation_traces: Mapped[list["CitationTrace"]] = relationship(back_populates="task", cascade="all, delete-orphan")
@@ -51,6 +53,7 @@ from app.models.plan_confirmation import PlanConfirmation
 from app.models.research_plan import ResearchPlan
 from app.models.shared_workspace import SharedWorkspace
 from app.models.source import Source
+from app.models.source_discovery import SourceDiscoveryCandidate, SourceDiscoveryRun
 from app.models.evidence import Evidence
 from app.models.report_draft import ReportDraft
 from app.models.citation_trace import CitationTrace

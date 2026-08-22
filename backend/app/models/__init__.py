@@ -18,6 +18,9 @@ from app.models.enums import (
     SourceStatus,
     SourceTier,
     SourceType,
+    SourceDiscoveryCandidateStatus,
+    SourceDiscoveryProvider,
+    SourceDiscoveryRunStatus,
     WorkspaceArtifactStatus,
     WorkspaceInitStatus,
     WorkspacePoolStatus,
@@ -34,6 +37,7 @@ from app.models.research_task import ResearchTask
 from app.models.review_record import ReviewRecord
 from app.models.shared_workspace import SharedWorkspace
 from app.models.source import Source
+from app.models.source_discovery import SourceDiscoveryCandidate, SourceDiscoveryRun
 from app.models.workspace_artifact import WorkspaceArtifact
 
 __all__ = [
@@ -64,6 +68,11 @@ __all__ = [
     "ReviewRecord",
     "SharedWorkspace",
     "Source",
+    "SourceDiscoveryCandidate",
+    "SourceDiscoveryCandidateStatus",
+    "SourceDiscoveryProvider",
+    "SourceDiscoveryRun",
+    "SourceDiscoveryRunStatus",
     "SourceStatus",
     "SourceTier",
     "SourceType",

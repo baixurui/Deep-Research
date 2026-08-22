@@ -97,6 +97,24 @@ class SourceStatus(StrEnum):
     FAILED = "failed"
 
 
+class SourceDiscoveryProvider(StrEnum):
+    BOCHA = "bocha"
+
+
+class SourceDiscoveryRunStatus(StrEnum):
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class SourceDiscoveryCandidateStatus(StrEnum):
+    CANDIDATE = "candidate"
+    IMPORTED = "imported"
+    DUPLICATE = "duplicate"
+    BLOCKED = "blocked"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
+
 class EvidenceType(StrEnum):
     CLAIM = "claim"
     METRIC = "metric"

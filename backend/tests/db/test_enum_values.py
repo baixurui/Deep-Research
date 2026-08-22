@@ -11,6 +11,9 @@ from app.models.enums import (
     ReportDraftStatus,
     SourceStatus,
     TaskStatus,
+    SourceDiscoveryCandidateStatus,
+    SourceDiscoveryProvider,
+    SourceDiscoveryRunStatus,
 )
 from app.models.evidence import Evidence
 from app.models.export_record import ExportRecord
@@ -19,6 +22,7 @@ from app.models.report_draft import ReportDraft
 from app.models.research_task import ResearchTask
 from app.models.review_record import ReviewRecord
 from app.models.source import Source
+from app.models.source_discovery import SourceDiscoveryCandidate, SourceDiscoveryRun
 
 
 def test_task_status_enum_persists_values_not_names():
@@ -31,6 +35,12 @@ def test_source_status_enum_persists_values_not_names():
     column_type = Source.__table__.c.status.type
 
     assert column_type.enums == [status.value for status in SourceStatus]
+
+
+def test_source_discovery_enums_persist_values_not_names():
+    assert SourceDiscoveryRun.__table__.c.provider.type.enums == [provider.value for provider in SourceDiscoveryProvider]
+    assert SourceDiscoveryRun.__table__.c.status.type.enums == [status.value for status in SourceDiscoveryRunStatus]
+    assert SourceDiscoveryCandidate.__table__.c.status.type.enums == [status.value for status in SourceDiscoveryCandidateStatus]
 
 
 def test_evidence_enums_persist_values_not_names():

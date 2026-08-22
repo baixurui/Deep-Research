@@ -10,6 +10,7 @@ from app.api.v1.research_plans import router as research_plans_router
 from app.api.v1.research_tasks import router as research_tasks_router
 from app.api.v1.report_exports import router as report_exports_router
 from app.api.v1.report_drafts import router as report_drafts_router
+from app.api.v1.source_discovery import router as source_discovery_router
 from app.api.v1.sources import router as sources_router
 
 api_router = APIRouter()
@@ -18,6 +19,7 @@ api_router.include_router(jobs_router)
 api_router.include_router(research_tasks_router)
 api_router.include_router(research_plans_router)
 api_router.include_router(sources_router)
+api_router.include_router(source_discovery_router)
 api_router.include_router(evidence_router)
 api_router.include_router(report_drafts_router)
 api_router.include_router(citation_traces_router)
