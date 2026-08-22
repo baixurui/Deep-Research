@@ -4,6 +4,7 @@ from app.api.v1.citation_traces import router as citation_traces_router
 from app.api.v1.evidence import router as evidence_router
 from app.api.v1.health import router as health_router
 from app.api.v1.jobs import router as jobs_router
+from app.api.v1.quality_reviews import router as quality_reviews_router
 from app.api.v1.research_plans import router as research_plans_router
 from app.api.v1.research_tasks import router as research_tasks_router
 from app.api.v1.report_drafts import router as report_drafts_router
@@ -18,3 +19,4 @@ api_router.include_router(sources_router)
 api_router.include_router(evidence_router)
 api_router.include_router(report_drafts_router)
 api_router.include_router(citation_traces_router)
+api_router.include_router(quality_reviews_router)

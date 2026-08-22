@@ -11,6 +11,7 @@ from app.models.plan_confirmation import PlanConfirmation
 from app.models.report_draft import ReportDraft
 from app.models.research_plan import ResearchPlan
 from app.models.research_task import ResearchTask
+from app.models.review_record import ReviewRecord
 from app.models.shared_workspace import SharedWorkspace
 from app.models.source import Source
 from app.models.workspace_artifact import WorkspaceArtifact
@@ -164,6 +165,28 @@ def test_key_foreign_key_relationships_are_declared() -> None:
         sort_order=1,
         created_by="user-1",
     )
+    review = ReviewRecord(
+        workspace=workspace,
+        task=task,
+        draft=draft,
+        status="passed",
+        score=92,
+        decision_reason="质量门禁通过。",
+        citation_coverage_percent=100,
+        direct_support_percent=100,
+        weak_support_percent=0,
+        claim_count=1,
+        citation_count=1,
+        blocker_count=0,
+        warning_count=0,
+        input_fingerprint="review-fingerprint",
+        thresholds={"min_citation_coverage_percent": 85},
+        checks=[{"check_id": "citation_coverage", "status": "passed"}],
+        findings=[],
+        section_reviews=[{"section_id": "summary"}],
+        required_actions=[],
+        created_by="critic-1",
+    )
     log = OperationLog(task=task, actor_id="user-1", action="create", target_type="task")
 
     assert confirmation.task is task
@@ -183,6 +206,9 @@ def test_key_foreign_key_relationships_are_declared() -> None:
     assert citation.draft is draft
     assert citation.evidence is evidence
     assert citation.source is source
+    assert review.task is task
+    assert review.workspace is workspace
+    assert review.draft is draft
     assert log.task is task
 
 
@@ -194,6 +220,7 @@ def test_all_required_tables_use_postgresql_jsonb_for_structured_fields() -> Non
         "evidence": {"metadata"},
         "report_drafts": {"sections", "evidence_ids", "chart_suggestions", "coverage", "metadata"},
         "citation_traces": {"source_snapshot", "evidence_snapshot", "metadata"},
+        "review_records": {"thresholds", "checks", "findings", "section_reviews", "required_actions", "metadata"},
         "agent_runs": {"input_summary", "output_summary"},
         "workspace_artifacts": {"metadata"},
         "operation_logs": {"details"},
@@ -215,6 +242,7 @@ def test_all_domain_tables_are_present() -> None:
         "evidence",
         "report_drafts",
         "citation_traces",
+        "review_records",
         "agent_runs",
         "workspace_artifacts",
         "operation_logs",

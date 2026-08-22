@@ -123,3 +123,9 @@ class CitationSupportStatus(StrEnum):
     WEAK_SUPPORT = "weak_support"
     MISSING_EVIDENCE = "missing_evidence"
     SOURCE_UNAVAILABLE = "source_unavailable"
+
+
+class QualityReviewStatus(StrEnum):
+    PASSED = "passed"
+    NEEDS_REVISION = "needs_revision"
+    BLOCKED = "blocked"

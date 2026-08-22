@@ -8,6 +8,7 @@ from app.models.enums import (
     EvidenceType,
     LicenseStatus,
     PlanStatus,
+    QualityReviewStatus,
     ReportDraftStatus,
     TaskStatus,
     SourceStatus,
@@ -24,6 +25,7 @@ from app.models.plan_confirmation import PlanConfirmation
 from app.models.report_draft import ReportDraft
 from app.models.research_plan import ResearchPlan
 from app.models.research_task import ResearchTask
+from app.models.review_record import ReviewRecord
 from app.models.shared_workspace import SharedWorkspace
 from app.models.source import Source
 from app.models.workspace_artifact import WorkspaceArtifact
@@ -42,10 +44,12 @@ __all__ = [
     "OperationLog",
     "PlanConfirmation",
     "PlanStatus",
+    "QualityReviewStatus",
     "ReportDraft",
     "ReportDraftStatus",
     "ResearchPlan",
     "ResearchTask",
+    "ReviewRecord",
     "SharedWorkspace",
     "Source",
     "SourceStatus",
