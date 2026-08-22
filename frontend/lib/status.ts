@@ -1,4 +1,5 @@
 import type {
+  CitationSupportStatus,
   EvidenceStatus,
   EvidenceType,
   LicenseStatus,
@@ -165,6 +166,20 @@ const reportDraftStatusBadgeClasses: Record<ReportDraftStatus, string> = {
   failed: "bg-red-50 text-red-700"
 };
 
+const citationSupportStatusLabels: Record<CitationSupportStatus, string> = {
+  direct_support: "直接支撑",
+  weak_support: "弱证据",
+  missing_evidence: "无证据",
+  source_unavailable: "来源不可复查"
+};
+
+const citationSupportStatusBadgeClasses: Record<CitationSupportStatus, string> = {
+  direct_support: "bg-emerald-50 text-emerald-700",
+  weak_support: "bg-amber-50 text-amber-700",
+  missing_evidence: "bg-red-50 text-red-700",
+  source_unavailable: "bg-rose-50 text-rose-700"
+};
+
 export function taskStatusLabel(status: TaskStatus): string {
   return taskStatusLabels[status];
 }
@@ -239,4 +254,12 @@ export function reportDraftStatusLabel(status: ReportDraftStatus): string {
 
 export function reportDraftStatusBadgeClass(status: ReportDraftStatus): string {
   return reportDraftStatusBadgeClasses[status];
+}
+
+export function citationSupportStatusLabel(status: CitationSupportStatus): string {
+  return citationSupportStatusLabels[status];
+}
+
+export function citationSupportStatusBadgeClass(status: CitationSupportStatus): string {
+  return citationSupportStatusBadgeClasses[status];
 }
