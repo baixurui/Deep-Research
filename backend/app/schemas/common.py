@@ -5,8 +5,13 @@ from pydantic import BaseModel, ConfigDict
 
 from app.models.enums import (
     AgentRunStatus,
+    AccessMethod,
     ConfirmationAction,
+    LicenseStatus,
     PlanStatus,
+    SourceStatus,
+    SourceTier,
+    SourceType,
     TaskStatus,
     WorkspaceArtifactStatus,
     WorkspaceInitStatus,
@@ -32,9 +37,14 @@ class ResponseEnvelope(BaseModel, Generic[ResponseData]):
 
 __all__ = [
     "AgentRunStatus",
+    "AccessMethod",
     "ConfirmationAction",
+    "LicenseStatus",
     "PlanStatus",
     "SchemaBase",
+    "SourceStatus",
+    "SourceTier",
+    "SourceType",
     "TaskStatus",
     "WorkspaceArtifactStatus",
     "WorkspaceInitStatus",

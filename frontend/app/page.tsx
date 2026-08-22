@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
@@ -17,7 +19,9 @@ export default function HomePage() {
             Next.js App Router、React、TypeScript、Tailwind CSS 与 shadcn/ui 风格组件已就绪，供后续业务页面迁移使用。
           </p>
         </div>
-        <Button>开始配置任务</Button>
+        <Button asChild>
+          <Link href="/research-tasks/new">开始配置任务</Link>
+        </Button>
       </section>
 
       <Separator />

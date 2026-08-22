@@ -1,9 +1,172 @@
-export type TaskStatus = "created" | "planning" | "waiting_confirmation" | "ready_for_ingestion";
+export type TaskStatus =
+  | "created"
+  | "planning"
+  | "waiting_confirmation"
+  | "ready_for_ingestion"
+  | "ingesting"
+  | "workspace_init_failed"
+  | "needs_human_clarification"
+  | "blocked_by_missing_input"
+  | "cancelled";
+
+export type PlanStatus =
+  | "draft"
+  | "waiting_confirmation"
+  | "confirmed"
+  | "modified"
+  | "terminated"
+  | "needs_human_clarification"
+  | "blocked_by_missing_input";
+
+export type ConfirmationAction = "confirm" | "modify" | "terminate";
+
+export type WorkspaceInitStatus = "pending" | "initializing" | "ready" | "failed";
+
+export type WorkspacePoolStatus = "empty" | "ready" | "active" | "blocked";
+
+export type SourceType = "url" | "whitelist" | "file" | "official_api" | "authorized_database";
+
+export type LicenseStatus = "public" | "authorized" | "user_uploaded" | "unknown" | "restricted";
+
+export type AccessMethod = "web_fetch" | "upload" | "api" | "manual" | "download";
+
+export type SourceTier = "tier_1" | "tier_2" | "tier_3" | "tier_4";
+
+export type SourceStatus = "pending" | "processing" | "ready" | "duplicate" | "blocked" | "failed";
+
+export interface ResearchTaskCreateInput {
+  industry_name: string;
+  region: string;
+  time_range: string;
+  research_goal: string;
+  target_audience: string;
+  exclusion_scope: string;
+  created_by: string;
+}
+
+export interface ResearchTask extends ResearchTaskCreateInput {
+  task_id: string;
+  workspace_id: string | null;
+  status: TaskStatus;
+}
+
+export interface SharedWorkspace {
+  workspace_id: string;
+  task_id: string;
+  pool_statuses: Record<string, string>;
+  source_pool_status: WorkspacePoolStatus;
+  evidence_pool_status: WorkspacePoolStatus;
+  draft_pool_status: WorkspacePoolStatus;
+  chart_pool_status: WorkspacePoolStatus;
+  review_record_status: WorkspacePoolStatus;
+  init_status: WorkspaceInitStatus;
+  failure_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ResearchPlan {
+  task_id: string;
+  plan_id: string;
+  hypotheses: unknown[];
+  outline: Record<string, unknown>;
+  agent_split: Record<string, unknown>;
+  stage_plan: unknown[];
+  handoff_to: string | null;
+  status: PlanStatus;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface QueuedPlanJob {
+  job_id: string;
+  status: "queued";
+}
+
+export interface PlanConfirmation {
+  confirmation_id: string;
+  task_id: string;
+  plan_id: string;
+  action: ConfirmationAction;
+  comment: string | null;
+  confirmed_by: string;
+  next_status: TaskStatus | null;
+  confirmed_at: string | null;
+}
+
+export interface SourceUrlCreateInput {
+  source_url: string;
+  source_type: Exclude<SourceType, "file">;
+  source_name?: string | null;
+  publisher?: string | null;
+  published_at?: string | null;
+  license_status: LicenseStatus;
+  tier?: SourceTier | null;
+  description?: string | null;
+  created_by: string;
+}
+
+export interface ResearchSource {
+  source_id: string;
+  task_id: string;
+  workspace_id: string;
+  source_type: SourceType;
+  source_name: string;
+  source_url: string | null;
+  normalized_url: string | null;
+  publisher: string | null;
+  published_at: string | null;
+  collected_at: string;
+  latest_collected_at: string;
+  license_status: LicenseStatus;
+  access_method: AccessMethod;
+  checksum: string | null;
+  tier: SourceTier;
+  status: SourceStatus;
+  failure_reason: string | null;
+  description: string | null;
+  duplicate_count: number;
+  metadata: Record<string, unknown>;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SourceIngestionResult {
+  source: ResearchSource;
+  artifact_ids: string[];
+  duplicate_of_source_id: string | null;
+}
+
+export interface SourceBatchResult {
+  results: SourceIngestionResult[];
+}
+
+export interface SourcePolicy {
+  key: string;
+  name: string;
+  domains: string[];
+  publisher: string;
+  tier: SourceTier;
+  license_status: LicenseStatus;
+}
+
+export interface SourcePolicyRead {
+  supported_file_types: string[];
+  max_file_size_mb: number;
+  max_task_upload_mb: number;
+  blocked_url_keywords: string[];
+  whitelist_sources: SourcePolicy[];
+}
 
 export interface ResearchTaskSummary {
-  id: string;
-  title: string;
+  task_id: string;
+  workspace_id: string | null;
+  industry_name: string;
+  region: string;
+  time_range: string;
   status: TaskStatus;
+  created_at: string | null;
 }
 
 export interface ResearchPlanSummary {

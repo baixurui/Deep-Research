@@ -14,8 +14,11 @@ class ResearchTaskService:
 
     def create_task(self, **task_data) -> ResearchTask:
         task = ResearchTask(**task_data, status=TaskStatus.PLANNING)
-        workspace = SharedWorkspace(task=task, init_status=WorkspaceInitStatus.PENDING)
+        workspace = SharedWorkspace(task=task, init_status=WorkspaceInitStatus.READY)
         return self.repository.create_with_workspace(task, workspace)
 
     def get_task(self, task_id: UUID) -> ResearchTask | None:
         return self.repository.get(task_id)
+
+    def list_tasks(self) -> list[ResearchTask]:
+        return self.repository.list()

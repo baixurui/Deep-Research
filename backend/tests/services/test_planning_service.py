@@ -73,6 +73,38 @@ def test_generate_plan_uses_real_chief_architect_output(client_with_session, cre
     assert len(body["hypotheses"]) == 5
 
 
+def test_get_latest_plan_for_task_returns_generated_plan(client_with_session, created_task_id, monkeypatch):
+    def fake_run(self, agent_id: str, context: dict):
+        return type(
+            "AgentRunResult",
+            (),
+            {
+                "agent_id": "ChiefArchitect",
+                "model_name": "deepseek-v4-pro",
+                "task_id": context["task_id"],
+                "status": "succeeded",
+                "output": {
+                    "hypotheses": [{"id": index, "statement": f"假设 {index}"} for index in range(1, 6)],
+                    "outline": {"sections": ["行业概览"]},
+                    "agent_split": {"ChiefArchitect": "规划"},
+                    "stage_plan": [{"phase": "P1", "label": "来源采集"}],
+                    "handoff_to": "HumanReviewer",
+                },
+                "failure_reason": None,
+            },
+        )()
+
+    monkeypatch.setattr(AgentRouter, "run", fake_run)
+
+    create_response = client_with_session.post(f"/api/v1/research-tasks/{created_task_id}/plans")
+    plan_id = create_response.json()["plan_id"]
+
+    response = client_with_session.get(f"/api/v1/research-tasks/{created_task_id}/plans/latest")
+
+    assert response.status_code == 200
+    assert response.json()["plan_id"] == plan_id
+
+
 def test_confirm_plan_moves_task_to_ready_for_ingestion(client_with_session, created_task_id, monkeypatch):
     def fake_run(self, agent_id: str, context: dict):
         return type(

@@ -1,12 +1,13 @@
 # 行业信息助手
 
-本项目是行业信息助手 V1 第一阶段的前后端骨架，覆盖研究任务创建、Shared Workspace 初始化、研究计划生成与用户确认的本地联调路径。
+本项目是行业信息助手 V1 的前后端骨架，已覆盖研究任务创建、Shared Workspace 初始化、研究计划生成、用户确认与 F3 资料接入的本地联调路径。
 
 ## 当前边界
 
 - 当前 `ChiefArchitect` 已从固定占位向百炼真实 LLM 接入推进，六个 Agent 统一走百炼兼容 API。
 - 当前 `TaskRunner` 已有同步边界，默认使用 `TASK_RUNNER=sync`；Celery + Redis 生产队列仍为后续增强。
-- 第一阶段仍不实现资料接入、完整报告生成、图表生成和质量门禁；但六个 Agent 的模型路由和百炼真实接入已启用。
+- F3 资料接入已支持指定 URL、白名单 URL、批量 URL、授权文件上传、来源合规拦截、来源去重、原始快照、规范化文档和失败来源清单。
+- 暂不实现 F4-F9 的 Evidence 表、完整报告生成、图表生成、质量门禁、人审版本和导出。
 
 ## 环境要求
 
@@ -18,7 +19,7 @@
 ## 环境变量
 
 - 后端示例：复制 `backend/.env.example` 为 `backend/.env`，其中包含 `DATABASE_URL`、`REDIS_URL`、`TASK_RUNNER=sync`、百炼 `BAILIAN_API_KEY`、`BAILIAN_BASE_URL` 与模型名占位。
-- 前端示例：复制 `frontend/.env.local.example` 为 `frontend/.env.local`，默认 `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000`。
+- 前端示例：复制 `frontend/.env.local.example` 为 `frontend/.env.local`，默认 `API_BASE_URL=http://127.0.0.1:8000`。
 
 ## 启动基础设施
 
@@ -35,10 +36,19 @@ cd backend
 python -m venv .venv
 source .venv/Scripts/activate
 python -m pip install -r requirements.txt
+$env:PYTHONPATH="."; alembic upgrade head
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 健康检查地址：`http://127.0.0.1:8000/api/v1/health`。
+
+资料接入相关接口：
+
+- `GET /api/v1/source-policies`
+- `GET /api/v1/research-tasks/{task_id}/sources`
+- `POST /api/v1/research-tasks/{task_id}/sources/url`
+- `POST /api/v1/research-tasks/{task_id}/sources/batch`
+- `POST /api/v1/research-tasks/{task_id}/sources/files`
 
 ## Celery 队列运行
 
@@ -67,6 +77,8 @@ pnpm dev
 ```
 
 默认访问地址：`http://127.0.0.1:3000`。
+
+确认研究计划后可访问：`http://127.0.0.1:3000/research-tasks/{task_id}/ingestion`。
 
 ## 前端测试和构建
 
@@ -99,5 +111,5 @@ pnpm exec playwright install chromium
 
 ```bash
 cd frontend
-NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000 ./node_modules/.bin/playwright test tests/e2e/live-smoke.spec.ts
+API_BASE_URL=http://127.0.0.1:8000 ./node_modules/.bin/playwright test tests/e2e/live-smoke.spec.ts
 ```

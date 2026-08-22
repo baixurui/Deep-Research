@@ -3,11 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents.router import AgentRouter
 from app.core.config import settings
-from app.models.enums import ConfirmationAction, PlanStatus, TaskStatus
+from app.models.enums import ConfirmationAction, PlanStatus, TaskStatus, WorkspaceInitStatus
 from app.models.plan_confirmation import PlanConfirmation
 from app.models.research_plan import ResearchPlan
 from app.models.research_task import ResearchTask
@@ -25,6 +26,10 @@ class ChiefArchitectResult:
     outline: dict
     agent_split: dict
     stage_plan: list[dict]
+
+
+class WorkspaceNotReadyError(RuntimeError):
+    pass
 
 
 class ChiefArchitect:
@@ -87,6 +92,7 @@ class PlanningService:
         if task is None:
             return None
 
+        self._ensure_workspace_ready(task)
         queued = self.task_runner.run("chief_architect.generate", {"task_id": str(task_id)})
         if queued.get("status") == "queued":
             return queued
@@ -108,8 +114,22 @@ class PlanningService:
         self.session.refresh(plan)
         return plan
 
+    def _ensure_workspace_ready(self, task: ResearchTask) -> None:
+        if task.workspace is None:
+            raise WorkspaceNotReadyError("Shared Workspace is not initialized")
+        if task.workspace.init_status != WorkspaceInitStatus.READY:
+            raise WorkspaceNotReadyError("Shared Workspace is not ready")
+
     def get_plan(self, plan_id: UUID) -> ResearchPlan | None:
         return self.session.get(ResearchPlan, plan_id)
+
+    def get_latest_plan_for_task(self, task_id: UUID) -> ResearchPlan | None:
+        statement = (
+            select(ResearchPlan)
+            .where(ResearchPlan.task_id == task_id)
+            .order_by(ResearchPlan.created_at.desc(), ResearchPlan.plan_id.desc())
+        )
+        return self.session.scalars(statement).first()
 
     def confirm_plan(self, plan_id: UUID, action: ConfirmationAction, comment: str | None, confirmed_by: str) -> dict:
         plan = self.session.get(ResearchPlan, plan_id)

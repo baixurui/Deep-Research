@@ -1,13 +1,57 @@
 import { describe, expect, it } from "vitest";
 
-import { buildPlanUrl, buildTaskUrl } from "../../lib/api-client";
+import {
+  buildLatestPlanForTaskUrl,
+  buildPlanUrl,
+  buildSourcesForTaskUrl,
+  buildTasksUrl,
+  buildTaskUrl,
+  translateApiErrorMessage
+} from "../../lib/api-client";
 
 describe("api-client URL builders", () => {
   it("builds a research task URL", () => {
+    expect(buildTasksUrl()).toBe("/api/v1/research-tasks");
     expect(buildTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001");
   });
 
   it("builds a research plan URL", () => {
     expect(buildPlanUrl("plan_001")).toBe("/api/v1/research-plans/plan_001");
+  });
+
+  it("builds a latest plan URL for a research task", () => {
+    expect(buildLatestPlanForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/plans/latest");
+  });
+
+  it("builds a source list URL for a research task", () => {
+    expect(buildSourcesForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/sources");
+  });
+});
+
+describe("translateApiErrorMessage", () => {
+  it("translates backend workspace errors to Chinese", () => {
+    expect(translateApiErrorMessage("Shared Workspace is not ready", 409)).toBe("共享工作区尚未就绪，请稍后重试或返回任务详情检查工作区状态。");
+    expect(translateApiErrorMessage("Error: Shared Workspace is not initialized", 409)).toBe("共享工作区尚未初始化，请返回任务详情检查工作区状态。");
+    expect(translateApiErrorMessage("Shared workspace not found", 404)).toBe("未找到共享工作区。");
+  });
+
+  it("translates browser and unknown English errors without leaking raw messages", () => {
+    expect(translateApiErrorMessage("TypeError: Failed to fetch")).toBe("网络请求失败，请检查后端服务是否可用。");
+    expect(translateApiErrorMessage("Unexpected token '<'", 500)).toBe("服务器内部错误，请稍后重试。");
+  });
+
+  it("translates validation detail arrays to Chinese", () => {
+    expect(
+      translateApiErrorMessage(
+        [
+          {
+            loc: ["body", "industry_name"],
+            msg: "Field required",
+            type: "missing"
+          }
+        ],
+        422
+      )
+    ).toBe("研究行业：必填项缺失");
   });
 });

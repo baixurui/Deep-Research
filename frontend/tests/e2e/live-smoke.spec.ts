@@ -1,11 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 test("live smoke：前端页面和后端健康检查可访问", async ({ page, request }) => {
-  const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000";
-
-  const healthResponse = await request.get(`${apiBaseUrl}/api/v1/health`);
+  const healthResponse = await request.get("/api/v1/health");
   expect(healthResponse.ok()).toBeTruthy();
-  await expect(healthResponse).toHaveJSON({ status: "ok" });
+  expect(await healthResponse.json()).toEqual({ status: "ok" });
 
   await page.goto("/research-tasks/new");
 

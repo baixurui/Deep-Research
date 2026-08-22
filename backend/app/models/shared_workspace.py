@@ -39,6 +39,7 @@ class SharedWorkspace(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     task: Mapped["ResearchTask"] = relationship(back_populates="workspace")
+    sources: Mapped[list["Source"]] = relationship(back_populates="workspace", cascade="all, delete-orphan")
     artifacts: Mapped[list["WorkspaceArtifact"]] = relationship(back_populates="workspace", cascade="all, delete-orphan")
 
     def __init__(self, **kwargs):
@@ -54,4 +55,5 @@ class SharedWorkspace(Base):
 
 
 from app.models.research_task import ResearchTask
+from app.models.source import Source
 from app.models.workspace_artifact import WorkspaceArtifact
