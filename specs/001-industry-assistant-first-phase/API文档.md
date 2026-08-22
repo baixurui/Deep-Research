@@ -95,7 +95,7 @@ API 设计遵循以下原则：
 ### 基本信息
 
 - **请求方式 (Method):** `GET`
-- **请求路径 (Path):** 当前后端第一阶段尚未暴露独立 Shared Workspace 查询接口，工作区摘要随任务详情返回或由后续任务补齐。
+- **请求路径 (Path):** `/api/v1/shared-workspaces/{workspace_id}`
 
 ### 响应示例
 
@@ -103,11 +103,22 @@ API 设计遵循以下原则：
 {
   "workspace_id": "workspace_001",
   "task_id": "task_001",
-  "source_pool_status": "initialized",
-  "evidence_pool_status": "initialized",
-  "draft_pool_status": "initialized",
-  "chart_pool_status": "initialized",
-  "review_record_status": "initialized"
+  "pool_statuses": {
+    "source": "empty",
+    "evidence": "empty",
+    "draft": "empty",
+    "chart": "empty",
+    "review": "empty"
+  },
+  "source_pool_status": "empty",
+  "evidence_pool_status": "empty",
+  "draft_pool_status": "empty",
+  "chart_pool_status": "empty",
+  "review_record_status": "empty",
+  "init_status": "ready",
+  "failure_reason": null,
+  "created_at": "2026-08-22T10:00:00Z",
+  "updated_at": "2026-08-22T10:00:00Z"
 }
 ```
 
@@ -115,7 +126,7 @@ API 设计遵循以下原则：
 
 - 所有池状态必须可查。
 - 工作区初始化失败时应返回 `failure_reason`。
-- 工作区未初始化完成前，不能进入计划生成。
+- 工作区未初始化完成前，生成研究计划接口必须返回 `409 Conflict`。
 
 ---
 
@@ -132,9 +143,31 @@ API 设计遵循以下原则：
 {
   "plan_id": "plan_001",
   "task_id": "task_001",
-  "planning_status": "ready_for_confirmation",
-  "hypotheses_count": 5,
-  "handoff_to": "HumanReviewer"
+  "hypotheses": [
+    {
+      "id": 1,
+      "statement": "示例假设",
+      "validation_path": "示例验证路径",
+      "failure_signals": ["示例失败信号"]
+    }
+  ],
+  "outline": {
+    "sections": ["行业概览"]
+  },
+  "agent_split": {
+    "ChiefArchitect": "生成研究计划"
+  },
+  "stage_plan": [
+    {
+      "phase": "planning",
+      "label": "计划生成",
+      "owner_agent": "ChiefArchitect"
+    }
+  ],
+  "handoff_to": "HumanReviewer",
+  "status": "waiting_confirmation",
+  "created_at": "2026-08-22T10:00:00Z",
+  "updated_at": "2026-08-22T10:00:00Z"
 }
 ```
 
@@ -164,13 +197,15 @@ API 设计遵循以下原则：
 |---|---|---|---|
 | `action` | string | 是 | `confirm`、`modify` 或 `terminate` |
 | `comment` | string | 否 | 用户说明 |
+| `confirmed_by` | string | 是 | 确认人标识 |
 
 ### 请求示例
 
 ```json
 {
   "action": "confirm",
-  "comment": "计划可进入下一阶段"
+  "comment": "计划可进入下一阶段",
+  "confirmed_by": "user-1"
 }
 ```
 
@@ -182,7 +217,10 @@ API 设计遵循以下原则：
   "plan_id": "plan_001",
   "task_id": "task_001",
   "action": "confirm",
-  "next_status": "ready_for_ingestion"
+  "comment": "计划可进入下一阶段",
+  "confirmed_by": "user-1",
+  "next_status": "ready_for_ingestion",
+  "confirmed_at": "2026-08-22T10:05:00Z"
 }
 ```
 

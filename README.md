@@ -18,7 +18,7 @@
 ## 环境变量
 
 - 后端示例：复制 `backend/.env.example` 为 `backend/.env`，其中包含 `DATABASE_URL`、`REDIS_URL`、`TASK_RUNNER=sync`、百炼 `BAILIAN_API_KEY`、`BAILIAN_BASE_URL` 与模型名占位。
-- 前端示例：复制 `frontend/.env.local.example` 为 `frontend/.env.local`，默认 `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000`。
+- 前端示例：复制 `frontend/.env.local.example` 为 `frontend/.env.local`，默认 `API_BASE_URL=http://127.0.0.1:8000`。
 
 ## 启动基础设施
 
@@ -99,5 +99,5 @@ pnpm exec playwright install chromium
 
 ```bash
 cd frontend
-NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000 ./node_modules/.bin/playwright test tests/e2e/live-smoke.spec.ts
+API_BASE_URL=http://127.0.0.1:8000 ./node_modules/.bin/playwright test tests/e2e/live-smoke.spec.ts
 ```
