@@ -808,7 +808,100 @@ API 设计遵循以下原则：
 
 ---
 
-## 15. 错误码
+## 15. 博查资料发现
+
+### 查询资料发现运行记录
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/sources/discovery-runs`
+
+按创建时间倒序返回指定任务的 `SourceDiscoveryRun` 列表。
+
+### 查询资料发现候选来源
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/sources/discovery-candidates`
+
+按创建时间倒序返回指定任务的 `SourceDiscoveryCandidate` 列表。
+
+### 调用博查发现候选来源
+
+- **请求方式 (Method):** `POST`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/sources/discover`
+- **Content-Type:** `application/json`
+
+请求体：
+
+```json
+{
+  "query": "新能源汽车 2025 市场规模 政策 竞争格局",
+  "freshness": "oneYear",
+  "count": 10,
+  "summary": true,
+  "created_by": "local-user"
+}
+```
+
+响应体：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `task_id` | uuid | 任务 ID |
+| `run` | object | 本次资料发现运行记录 |
+| `candidates` | array | 候选来源列表 |
+
+候选来源关键字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `candidate_id` | uuid | 候选来源 ID |
+| `status` | string | `candidate` / `imported` / `duplicate` / `blocked` / `failed` / `skipped` |
+| `title` | string | 搜索结果标题 |
+| `url` | string | 原始 URL |
+| `normalized_url` | string | 规范化 URL |
+| `site_name` | string/null | 站点名称 |
+| `snippet` | string/null | 搜索片段 |
+| `summary` | string/null | 博查摘要 |
+| `score` | number | 候选评分 |
+| `source_tier_hint` | string | 系统推断的来源层级 |
+| `license_status_hint` | string | 系统推断的授权状态 |
+| `import_error` | string/null | 拦截或导入失败原因 |
+
+### 导入候选来源
+
+- **请求方式 (Method):** `POST`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/sources/import-discovered`
+- **Content-Type:** `application/json`
+
+请求体：
+
+```json
+{
+  "created_by": "local-user",
+  "candidates": [
+    {
+      "candidate_id": "550e8400-e29b-41d4-a716-446655440000",
+      "source_type": "url",
+      "license_status": "public",
+      "tier": "tier_2"
+    }
+  ]
+}
+```
+
+导入会复用 F3 URL 接入链路。博查摘要只作为来源线索，不直接写入 Evidence。
+
+资料发现规则：
+
+- 研究计划必须已确认，且 Shared Workspace 必须 ready。
+- 后端通过 `POST {BOCHA_BASE_URL}/web-search` 调用博查，并使用 `Authorization: Bearer {BOCHA_API_KEY}`。
+- 发现成功会写入 `source_discovery_snapshot` artifact 和 `source_discovery_completed` 操作日志。
+- 缺少 `BOCHA_API_KEY`、博查请求失败或返回格式异常时，接口返回中文错误，并记录 `failed` 状态的 SourceDiscoveryRun 和 `source_discovery_failed` 操作日志。
+- 候选 URL 会先执行规范化、任务内去重、来源池重复检测和公开 URL 拦截。
+- blocked 候选不能导入；imported 候选再次导入只计入 `duplicate_count`，保留原 `source_id`。
+- 博查摘要、snippet 和搜索总结只作为来源线索，不直接写入 Evidence。
+
+## 16. 错误码
 
 | 错误码 | 场景 | 处理建议 |
 |---|---|---|
@@ -829,10 +922,13 @@ API 设计遵循以下原则：
 | `HUMAN_REVIEW_SECTION_NOT_FOUND` | 修订章节不存在 | 检查 `section_id` |
 | `EXPORT_NOT_FOUND` | 版本导出记录不存在 | 先创建导出包或检查 `export_id` |
 | `EXPORT_QUALITY_GATE_REQUIRED` | 正式导出前缺少通过的质量门禁 | 先运行质量门禁并处理阻断项 |
+| `SOURCE_DISCOVERY_CONFIG_MISSING` | 缺少博查 API Key | 配置 `BOCHA_API_KEY` 后重试 |
+| `SOURCE_DISCOVERY_FAILED` | 博查请求失败或返回格式异常 | 稍后重试，或检查博查服务与后端日志 |
+| `SOURCE_DISCOVERY_CANDIDATE_BLOCKED` | 候选 URL 不符合公开接入规则 | 更换来源或改用授权文件上传 |
 
 ---
 
-## 16. 状态流转约束
+## 17. 状态流转约束
 
 ```text
 created → planning → waiting_confirmation → ready_for_ingestion → ingesting
@@ -845,4 +941,4 @@ created → planning → waiting_confirmation → ready_for_ingestion → ingest
 - `blocked_by_missing_input`
 - `cancelled`
 
-计划确认后允许进入资料接入；来源接入成功后任务进入 `ingesting`。证据抽取、报告初稿生成、引用溯源、质量门禁、人审修订和版本导出不单独推进任务状态，但会更新 Shared Workspace 产物、操作日志和相关产物记录。
+计划确认后允许进入博查资料发现或资料接入；来源接入成功后任务进入 `ingesting`。资料发现、证据抽取、报告初稿生成、引用溯源、质量门禁、人审修订和版本导出不单独推进任务状态，但会更新 Shared Workspace 产物、操作日志和相关产物记录。

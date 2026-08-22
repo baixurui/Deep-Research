@@ -1,6 +1,6 @@
 # 行业信息助手
 
-本项目是行业信息助手 V1 的前后端骨架，已覆盖研究任务创建、Shared Workspace 初始化、研究计划生成、用户确认、F3 资料接入、F4 证据池、F5 报告初稿生成、F6 引用溯源、F7 质量门禁、F8 人审修订与 F9 版本导出的本地联调路径。
+本项目是行业信息助手 V1 的前后端骨架，已覆盖研究任务创建、Shared Workspace 初始化、研究计划生成、用户确认、F3 资料接入、F4 证据池、F5 报告初稿生成、F6 引用溯源、F7 质量门禁、F8 人审修订、F9 版本导出与 F10 博查资料发现的本地联调路径。
 
 ## 当前边界
 
@@ -13,6 +13,7 @@
 - F7 质量门禁已支持基于 CitationTrace 生成 ReviewRecord，判断通过、需修订或阻断，写入审核记录池、质量门禁快照和操作日志。
 - F8 人审修订已支持基于质量门禁 findings 生成新版 ReportDraft，保存章节快照、Markdown diff、人审修订 artifact 和操作日志。
 - F9 版本导出已支持把通过质量门禁的 ReportDraft 打包为可下载 Markdown ZIP，包含 manifest、报告正文、引用溯源、质量门禁、人审修订、证据与来源快照，并写入导出记录、artifact 和操作日志。
+- F10 博查资料发现已支持在资料接入页调用博查 Web Search API 发现公开候选来源，候选需用户勾选后复用 F3 URL 接入链路。
 
 ## 环境要求
 
@@ -23,7 +24,7 @@
 
 ## 环境变量
 
-- 后端示例：复制 `backend/.env.example` 为 `backend/.env`，其中包含 `DATABASE_URL`、`REDIS_URL`、`TASK_RUNNER=sync`、百炼 `BAILIAN_API_KEY`、`BAILIAN_BASE_URL` 与模型名占位。
+- 后端示例：复制 `backend/.env.example` 为 `backend/.env`，其中包含 `DATABASE_URL`、`REDIS_URL`、`TASK_RUNNER=sync`、百炼 `BAILIAN_API_KEY`、`BAILIAN_BASE_URL`、模型名占位，以及博查 `BOCHA_API_KEY`、`BOCHA_BASE_URL`。
 - 前端示例：复制 `frontend/.env.local.example` 为 `frontend/.env.local`，默认 `API_BASE_URL=http://127.0.0.1:8000`。
 
 ## 启动基础设施
@@ -92,6 +93,25 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 - `GET /api/v1/research-tasks/{task_id}/exports/latest`
 - `POST /api/v1/research-tasks/{task_id}/drafts/{draft_id}/exports`
 - `GET /api/v1/research-tasks/{task_id}/exports/{export_id}/download`
+
+## 博查资料发现
+
+资料接入页新增博查资料发现工作台，用于把公开网页搜索结果变成候选来源，再由用户勾选导入现有 Source Ingestion 链路。搜索摘要只作为来源线索，Evidence 仍以实际抓取解析正文为准。
+
+相关接口：
+
+- `GET /api/v1/research-tasks/{task_id}/sources/discovery-runs`
+- `GET /api/v1/research-tasks/{task_id}/sources/discovery-candidates`
+- `POST /api/v1/research-tasks/{task_id}/sources/discover`
+- `POST /api/v1/research-tasks/{task_id}/sources/import-discovered`
+
+启用前需在 `backend/.env` 配置：
+
+```bash
+BOCHA_API_KEY=your-bocha-api-key
+BOCHA_BASE_URL=https://api.bochaai.com/v1
+BOCHA_SEARCH_TIMEOUT_SECONDS=15
+```
 
 ## Celery 队列运行
 
