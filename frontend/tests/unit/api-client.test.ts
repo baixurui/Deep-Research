@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildEvidenceExtractUrl,
+  buildEvidenceForSourceUrl,
+  buildEvidenceForTaskUrl,
   buildLatestPlanForTaskUrl,
   buildPlanUrl,
   buildSourcesForTaskUrl,
@@ -26,6 +29,12 @@ describe("api-client URL builders", () => {
   it("builds a source list URL for a research task", () => {
     expect(buildSourcesForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/sources");
   });
+
+  it("builds evidence URLs for a research task and source", () => {
+    expect(buildEvidenceForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/evidence");
+    expect(buildEvidenceExtractUrl("task_001")).toBe("/api/v1/research-tasks/task_001/evidence/extract");
+    expect(buildEvidenceForSourceUrl("task_001", "source_001")).toBe("/api/v1/research-tasks/task_001/sources/source_001/evidence");
+  });
 });
 
 describe("translateApiErrorMessage", () => {
@@ -33,6 +42,7 @@ describe("translateApiErrorMessage", () => {
     expect(translateApiErrorMessage("Shared Workspace is not ready", 409)).toBe("共享工作区尚未就绪，请稍后重试或返回任务详情检查工作区状态。");
     expect(translateApiErrorMessage("Error: Shared Workspace is not initialized", 409)).toBe("共享工作区尚未初始化，请返回任务详情检查工作区状态。");
     expect(translateApiErrorMessage("Shared workspace not found", 404)).toBe("未找到共享工作区。");
+    expect(translateApiErrorMessage("Evidence extraction failed", 500)).toBe("证据抽取失败，请稍后重试。");
   });
 
   it("translates browser and unknown English errors without leaking raw messages", () => {

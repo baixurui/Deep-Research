@@ -34,6 +34,10 @@ export type SourceTier = "tier_1" | "tier_2" | "tier_3" | "tier_4";
 
 export type SourceStatus = "pending" | "processing" | "ready" | "duplicate" | "blocked" | "failed";
 
+export type EvidenceType = "claim" | "metric" | "table_row" | "quote";
+
+export type EvidenceStatus = "extracted" | "needs_review" | "approved" | "rejected";
+
 export interface ResearchTaskCreateInput {
   industry_name: string;
   region: string;
@@ -157,6 +161,47 @@ export interface SourcePolicyRead {
   max_task_upload_mb: number;
   blocked_url_keywords: string[];
   whitelist_sources: SourcePolicy[];
+}
+
+export interface ResearchEvidence {
+  evidence_id: string;
+  workspace_id: string;
+  task_id: string;
+  source_id: string;
+  evidence_type: EvidenceType;
+  subject: string;
+  evidence_text: string;
+  quote: string;
+  metric_name: string | null;
+  value_text: string | null;
+  numeric_value: number | null;
+  unit: string | null;
+  region: string | null;
+  time_range: string | null;
+  source_location: string | null;
+  confidence_score: number;
+  status: EvidenceStatus;
+  fingerprint: string;
+  metadata: Record<string, unknown>;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EvidenceExtractRequest {
+  source_ids?: string[] | null;
+  force?: boolean;
+  created_by?: string;
+}
+
+export interface EvidenceExtractionResult {
+  task_id: string;
+  evidence_count: number;
+  created_count: number;
+  skipped_count: number;
+  sources_scanned: number;
+  sources_without_text: number;
+  evidence: ResearchEvidence[];
 }
 
 export interface ResearchTaskSummary {

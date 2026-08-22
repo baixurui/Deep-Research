@@ -2,7 +2,7 @@
 
 ## 1. 设计原则
 
-本文件只覆盖 V1 第一阶段的 `F0 / F1 / F2`，不包含资料接入、报告生成、图表生成、质量门禁和版本导出的接口。
+本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入和 `F4` 来源与证据表增量。不包含报告生成、图表生成、质量门禁、人审修订和版本导出的接口。
 
 API 设计遵循以下原则：
 
@@ -267,7 +267,148 @@ API 设计遵循以下原则：
 
 ---
 
-## 8. 错误码
+## 8. 资料接入
+
+### 查询接入策略
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/source-policies`
+
+返回支持文件类型、大小限制、受限 URL 关键词和白名单来源。
+
+### 查询任务来源池
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/sources`
+
+返回当前任务已登记来源列表。
+
+### 接入单个 URL
+
+- **请求方式 (Method):** `POST`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/sources/url`
+- **Content-Type:** `application/json`
+
+请求体核心字段：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `source_url` | string | 是 | 待采集 URL |
+| `source_type` | string | 是 | `url`、`whitelist`、`official_api` 或 `authorized_database` |
+| `source_name` | string | 否 | 来源名称 |
+| `publisher` | string | 否 | 发布机构 |
+| `license_status` | string | 是 | 授权状态 |
+| `tier` | string | 否 | 来源层级 |
+| `created_by` | string | 是 | 创建人 |
+
+### 批量接入 URL
+
+- **请求方式 (Method):** `POST`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/sources/batch`
+- **Content-Type:** `application/json`
+
+请求体：
+
+```json
+{
+  "sources": [
+    {
+      "source_url": "https://example.com/report",
+      "source_type": "url",
+      "license_status": "public",
+      "created_by": "local-user"
+    }
+  ]
+}
+```
+
+### 上传授权文件
+
+- **请求方式 (Method):** `POST`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/sources/files`
+- **Content-Type:** `multipart/form-data`
+
+关键表单字段：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `file` | file | 是 | 上传文件 |
+| `source_name` | string | 否 | 来源名称 |
+| `publisher` | string | 否 | 发布机构 |
+| `license_status` | string | 是 | 默认 `user_uploaded` |
+| `tier` | string | 是 | 默认 `tier_2` |
+| `authorization_confirmed` | boolean | 是 | 必须确认为 `true` |
+
+### 资料接入规则
+
+- 最新研究计划必须已确认。
+- URL 接入会拒绝本机、内网、登录、验证码、付费墙等受限来源。
+- 文件支持 `PDF / DOCX / XLSX / CSV / PPTX / TXT / Markdown`。
+- 接入成功后写入 `sources`、`raw_source_snapshot` 和 `parsed_document`。
+- 来源池状态会同步更新到 Shared Workspace。
+
+---
+
+## 9. 证据池
+
+### 查询任务证据池
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/evidence`
+
+可选查询参数：
+
+| 参数 | 类型 | 说明 |
+|---|---|---|
+| `source_id` | uuid | 按来源过滤 |
+| `status` | string | 按证据状态过滤 |
+| `subject` | string | 按主题过滤 |
+
+### 查询单一来源证据
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/sources/{source_id}/evidence`
+
+返回指定来源已抽取的证据列表。
+
+### 抽取证据
+
+- **请求方式 (Method):** `POST`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/evidence/extract`
+- **Content-Type:** `application/json`
+
+请求体：
+
+```json
+{
+  "source_ids": null,
+  "force": false,
+  "created_by": "local-user"
+}
+```
+
+响应核心字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `evidence_count` | number | 当前任务证据总数 |
+| `created_count` | number | 本次新增证据数 |
+| `skipped_count` | number | 本次因 fingerprint 重复跳过数 |
+| `sources_scanned` | number | 本次扫描来源数 |
+| `sources_without_text` | number | 未抽取出文本或证据的来源数 |
+| `evidence` | array | 当前任务证据列表 |
+
+### 证据池规则
+
+- 只扫描 `ready` 状态来源。
+- 默认扫描当前任务下所有可用来源。
+- `force=true` 时删除所选来源旧证据后重抽。
+- 抽取成功后写入 `evidence_snapshot` artifact 和 `evidence_extracted` 操作日志。
+- 有证据时 `evidence_pool_status` 更新为 `active`；无证据时更新为 `blocked`。
+
+---
+
+## 10. 错误码
 
 | 错误码 | 场景 | 处理建议 |
 |---|---|---|
@@ -277,13 +418,15 @@ API 设计遵循以下原则：
 | `PLAN_INPUT_INSUFFICIENT` | 计划输入不足 | 补充研究目标或范围 |
 | `PLAN_NOT_CONFIRMED` | 计划未确认 | 先确认、修改或终止计划 |
 | `INVALID_CONFIRMATION_ACTION` | 确认动作非法 | 使用 `confirm`、`modify` 或 `terminate` |
+| `SOURCE_NOT_READY` | 暂无可用来源 | 先接入或修复来源 |
+| `EVIDENCE_EXTRACTION_FAILED` | 证据抽取失败 | 检查来源解析结果后重试 |
 
 ---
 
-## 9. 状态流转约束
+## 11. 状态流转约束
 
 ```text
-created → planning → waiting_confirmation → ready_for_ingestion
+created → planning → waiting_confirmation → ready_for_ingestion → ingesting
 ```
 
 失败状态包括：
@@ -293,4 +436,4 @@ created → planning → waiting_confirmation → ready_for_ingestion
 - `blocked_by_missing_input`
 - `cancelled`
 
-第一阶段只允许流转到 `ready_for_ingestion`，不在本阶段实现资料接入。
+计划确认后允许进入资料接入；来源接入成功后任务进入 `ingesting`。证据抽取不单独推进任务状态，但会更新 Shared Workspace 的证据池状态。

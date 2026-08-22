@@ -1,4 +1,15 @@
-import type { LicenseStatus, PlanStatus, SourceStatus, SourceTier, SourceType, TaskStatus, WorkspaceInitStatus, WorkspacePoolStatus } from "./types";
+import type {
+  EvidenceStatus,
+  EvidenceType,
+  LicenseStatus,
+  PlanStatus,
+  SourceStatus,
+  SourceTier,
+  SourceType,
+  TaskStatus,
+  WorkspaceInitStatus,
+  WorkspacePoolStatus
+} from "./types";
 
 const taskStatusLabels: Record<TaskStatus, string> = {
   created: "已创建",
@@ -118,6 +129,27 @@ const licenseStatusLabels: Record<LicenseStatus, string> = {
   restricted: "受限"
 };
 
+const evidenceTypeLabels: Record<EvidenceType, string> = {
+  claim: "事实判断",
+  metric: "指标数据",
+  table_row: "表格行",
+  quote: "原文摘录"
+};
+
+const evidenceStatusLabels: Record<EvidenceStatus, string> = {
+  extracted: "已抽取",
+  needs_review: "需复核",
+  approved: "已确认",
+  rejected: "已驳回"
+};
+
+const evidenceStatusBadgeClasses: Record<EvidenceStatus, string> = {
+  extracted: "bg-blue-50 text-blue-700",
+  needs_review: "bg-amber-50 text-amber-700",
+  approved: "bg-emerald-50 text-emerald-700",
+  rejected: "bg-red-50 text-red-700"
+};
+
 export function taskStatusLabel(status: TaskStatus): string {
   return taskStatusLabels[status];
 }
@@ -172,4 +204,16 @@ export function sourceTierLabel(tier: SourceTier): string {
 
 export function licenseStatusLabel(status: LicenseStatus): string {
   return licenseStatusLabels[status];
+}
+
+export function evidenceTypeLabel(type: EvidenceType): string {
+  return evidenceTypeLabels[type];
+}
+
+export function evidenceStatusLabel(status: EvidenceStatus): string {
+  return evidenceStatusLabels[status];
+}
+
+export function evidenceStatusBadgeClass(status: EvidenceStatus): string {
+  return evidenceStatusBadgeClasses[status];
 }

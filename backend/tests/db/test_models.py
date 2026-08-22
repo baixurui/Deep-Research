@@ -3,6 +3,7 @@ from __future__ import annotations
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.db.base import Base
+from app.models.evidence import Evidence
 from app.models.agent_run import AgentRun
 from app.models.operation_log import OperationLog
 from app.models.plan_confirmation import PlanConfirmation
@@ -107,6 +108,22 @@ def test_key_foreign_key_relationships_are_declared() -> None:
     )
     run = AgentRun(task=task, agent_id="chief_architect")
     artifact = WorkspaceArtifact(workspace=workspace, task=task, artifact_type="outline")
+    evidence = Evidence(
+        workspace=workspace,
+        task=task,
+        source=source,
+        evidence_type="metric",
+        subject="市场规模",
+        evidence_text="2024 年市场规模达到 1.2 万亿元。",
+        quote="2024 年市场规模达到 1.2 万亿元。",
+        metric_name="市场规模",
+        value_text="1.2 万亿元",
+        numeric_value=1.2,
+        unit="万亿元",
+        source_location="第 1 行",
+        fingerprint="fingerprint-1",
+        created_by="user-1",
+    )
     log = OperationLog(task=task, actor_id="user-1", action="create", target_type="task")
 
     assert confirmation.task is task
@@ -116,6 +133,9 @@ def test_key_foreign_key_relationships_are_declared() -> None:
     assert run.task is task
     assert artifact.workspace is workspace
     assert artifact.task is task
+    assert evidence.task is task
+    assert evidence.workspace is workspace
+    assert evidence.source is source
     assert log.task is task
 
 
@@ -124,6 +144,7 @@ def test_all_required_tables_use_postgresql_jsonb_for_structured_fields() -> Non
         "shared_workspaces": {"pool_statuses"},
         "research_plans": {"hypotheses", "outline", "agent_split", "stage_plan"},
         "sources": {"metadata"},
+        "evidence": {"metadata"},
         "agent_runs": {"input_summary", "output_summary"},
         "workspace_artifacts": {"metadata"},
         "operation_logs": {"details"},
@@ -142,6 +163,7 @@ def test_all_domain_tables_are_present() -> None:
         "research_plans",
         "plan_confirmations",
         "sources",
+        "evidence",
         "agent_runs",
         "workspace_artifacts",
         "operation_logs",

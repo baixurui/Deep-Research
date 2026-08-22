@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { isPlanWaitingConfirmation, sourceStatusLabel, taskStatusLabel, workspaceInitStatusLabel, workspacePoolStatusLabel } from "../../lib/status";
+import {
+  evidenceStatusBadgeClass,
+  evidenceStatusLabel,
+  evidenceTypeLabel,
+  isPlanWaitingConfirmation,
+  sourceStatusLabel,
+  taskStatusLabel,
+  workspaceInitStatusLabel,
+  workspacePoolStatusLabel
+} from "../../lib/status";
 
 describe("taskStatusLabel", () => {
   it("returns the Chinese label for waiting_confirmation", () => {
@@ -30,5 +39,11 @@ describe("taskStatusLabel", () => {
 
   it("returns source status labels", () => {
     expect(sourceStatusLabel("blocked")).toBe("已拦截");
+  });
+
+  it("returns evidence labels and badge classes", () => {
+    expect(evidenceTypeLabel("metric")).toBe("指标数据");
+    expect(evidenceStatusLabel("needs_review")).toBe("需复核");
+    expect(evidenceStatusBadgeClass("approved")).toContain("emerald");
   });
 });
