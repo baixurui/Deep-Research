@@ -1,6 +1,17 @@
 from app.models.citation_trace import CitationTrace
-from app.models.enums import CitationSupportStatus, EvidenceStatus, EvidenceType, QualityReviewStatus, ReportDraftStatus, SourceStatus, TaskStatus
+from app.models.enums import (
+    CitationSupportStatus,
+    EvidenceStatus,
+    EvidenceType,
+    HumanReviewRevisionMode,
+    HumanReviewStatus,
+    QualityReviewStatus,
+    ReportDraftStatus,
+    SourceStatus,
+    TaskStatus,
+)
 from app.models.evidence import Evidence
+from app.models.human_review import HumanReview
 from app.models.report_draft import ReportDraft
 from app.models.research_task import ResearchTask
 from app.models.review_record import ReviewRecord
@@ -34,3 +45,8 @@ def test_citation_support_status_enum_persists_values_not_names():
 
 def test_quality_review_status_enum_persists_values_not_names():
     assert ReviewRecord.__table__.c.status.type.enums == [status.value for status in QualityReviewStatus]
+
+
+def test_human_review_enums_persist_values_not_names():
+    assert HumanReview.__table__.c.status.type.enums == [status.value for status in HumanReviewStatus]
+    assert HumanReview.__table__.c.revision_mode.type.enums == [mode.value for mode in HumanReviewRevisionMode]
