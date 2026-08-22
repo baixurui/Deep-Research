@@ -109,3 +109,10 @@ class EvidenceStatus(StrEnum):
     NEEDS_REVIEW = "needs_review"
     APPROVED = "approved"
     REJECTED = "rejected"
+
+
+class ReportDraftStatus(StrEnum):
+    DRAFT = "draft"
+    READY = "ready"
+    NEEDS_EVIDENCE = "needs_evidence"
+    FAILED = "failed"

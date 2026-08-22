@@ -1,0 +1,297 @@
+from __future__ import annotations
+
+from uuid import UUID
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.api.v1.dependencies import get_db
+from app.main import app
+from app.models.enums import PlanStatus, TaskStatus, WorkspaceInitStatus, WorkspacePoolStatus
+from app.models.evidence import Evidence
+from app.models.operation_log import OperationLog
+from app.models.report_draft import ReportDraft
+from app.models.research_plan import ResearchPlan
+from app.models.research_task import ResearchTask
+from app.models.shared_workspace import SharedWorkspace
+from app.models.source import Source
+from app.models.workspace_artifact import WorkspaceArtifact
+
+client = TestClient(app)
+
+
+def get_test_db(session):
+    def _get_db():
+        yield session
+
+    return _get_db
+
+
+def create_task_with_workspace(session, *, plan_status: PlanStatus = PlanStatus.CONFIRMED) -> ResearchTask:
+    task = ResearchTask(
+        industry_name="新能源汽车",
+        region="中国",
+        time_range="2024-2025",
+        research_goal="评估行业进入机会",
+        target_audience="战略团队",
+        exclusion_scope="不包含投资建议",
+        created_by="user-1",
+        status=TaskStatus.INGESTING,
+    )
+    workspace = SharedWorkspace(
+        task=task,
+        init_status=WorkspaceInitStatus.READY,
+        source_pool_status=WorkspacePoolStatus.ACTIVE,
+        evidence_pool_status=WorkspacePoolStatus.ACTIVE,
+        pool_statuses={
+            "source": WorkspacePoolStatus.ACTIVE.value,
+            "evidence": WorkspacePoolStatus.ACTIVE.value,
+            "draft": WorkspacePoolStatus.EMPTY.value,
+            "chart": WorkspacePoolStatus.EMPTY.value,
+            "review": WorkspacePoolStatus.EMPTY.value,
+        },
+    )
+    plan = ResearchPlan(
+        task=task,
+        status=plan_status,
+        hypotheses=[{"id": "H1", "statement": "市场增长"}],
+        outline={"sections": ["摘要", "市场规模", "竞争格局"]},
+        agent_split={"LeadWriter": "生成报告初稿"},
+        stage_plan=[{"phase": 5, "label": "报告初稿"}],
+    )
+    session.add_all([task, workspace, plan])
+    session.commit()
+    return task
+
+
+def create_source(session, task: ResearchTask) -> Source:
+    source = Source(
+        workspace=task.workspace,
+        task=task,
+        source_type="file",
+        source_name="行业白皮书",
+        publisher="用户资料库",
+        license_status="user_uploaded",
+        access_method="upload",
+        tier="tier_1",
+        status="ready",
+        source_metadata={"parser": "plain_text"},
+        created_by="user-1",
+    )
+    session.add(source)
+    session.commit()
+    return source
+
+
+def add_evidence(session, task: ResearchTask, source: Source) -> list[Evidence]:
+    rows = [
+        ("市场规模", "metric", "市场规模", "1.2 万亿元", 1.2, "万亿元", "2024 年中国新能源汽车市场规模达到 1.2 万亿元。"),
+        ("增长趋势", "metric", "同比", "18%", 18, "%", "2024 年中国新能源汽车市场规模同比增长 18%。"),
+        ("竞争格局", "metric", "CR3", "62%", 62, "%", "头部企业 CR3 份额达到 62%。"),
+        ("政策监管", "claim", None, None, None, None, "政策继续强调充电基础设施与消费促进。"),
+        ("基础设施", "metric", "充电桩", "860 万台", 860, "万台", "全国充电基础设施保有量在 2024 年达到 860 万台。"),
+        ("用户需求", "claim", None, None, None, None, "消费者对续航和补能便利性仍保持高关注。"),
+    ]
+    evidence_items: list[Evidence] = []
+    for index, (subject, evidence_type, metric_name, value_text, numeric_value, unit, text) in enumerate(rows, start=1):
+        evidence = Evidence(
+            workspace=task.workspace,
+            task=task,
+            source=source,
+            evidence_type=evidence_type,
+            subject=subject,
+            evidence_text=text,
+            quote=text,
+            metric_name=metric_name,
+            value_text=value_text,
+            numeric_value=numeric_value,
+            unit=unit,
+            region="中国",
+            time_range="2024",
+            source_location=f"第 {index} 行",
+            confidence_score=90 - index,
+            status="extracted",
+            fingerprint=f"draft-fingerprint-{index}",
+            evidence_metadata={"extractor_version": "test"},
+            created_by="user-1",
+        )
+        session.add(evidence)
+        evidence_items.append(evidence)
+    session.commit()
+    return evidence_items
+
+
+def test_generate_report_draft_creates_versioned_markdown_artifacts_and_updates_workspace(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_task_with_workspace(session)
+    source = create_source(session, task)
+    evidence = add_evidence(session, task, source)
+
+    response = client.post(
+        f"/api/v1/research-tasks/{task.task_id}/drafts/generate",
+        json={"created_by": "writer-1", "max_evidence_per_section": 3},
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["created"] is True
+    assert body["evidence_count"] == len(evidence)
+    assert body["sections_ready_count"] >= 7
+    assert body["chart_count"] >= 3
+
+    draft = body["draft"]
+    assert draft["version"] == 1
+    assert draft["status"] in {"ready", "needs_evidence"}
+    assert "数据截止时间" in draft["markdown"]
+    assert "证据引用清单" in draft["markdown"]
+    assert len(draft["sections"]) == 9
+    assert all(section["status"] in {"ready", "needs_evidence"} for section in draft["sections"])
+    assert any(claim["evidence_ids"] for section in draft["sections"] for claim in section["claims"])
+    assert draft["coverage"]["used_evidence_count"] > 0
+
+    session.refresh(task.workspace)
+    assert task.workspace.draft_pool_status == WorkspacePoolStatus.ACTIVE
+    assert task.workspace.chart_pool_status == WorkspacePoolStatus.ACTIVE
+    assert task.workspace.pool_statuses["draft"] == WorkspacePoolStatus.ACTIVE.value
+    assert task.workspace.pool_statuses["chart"] == WorkspacePoolStatus.ACTIVE.value
+
+    report_artifact = session.scalars(
+        select(WorkspaceArtifact).where(WorkspaceArtifact.task_id == task.task_id, WorkspaceArtifact.artifact_type == "report_draft_markdown")
+    ).one()
+    assert report_artifact.artifact_metadata["version"] == 1
+    assert report_artifact.artifact_metadata["draft_id"] == draft["draft_id"]
+
+    chart_artifacts = session.scalars(select(WorkspaceArtifact).where(WorkspaceArtifact.task_id == task.task_id, WorkspaceArtifact.artifact_type == "chart_draft")).all()
+    assert len(chart_artifacts) == body["chart_count"]
+
+    log = session.scalars(select(OperationLog).where(OperationLog.task_id == task.task_id, OperationLog.action == "report_draft_generated")).one()
+    assert log.details["version"] == 1
+    assert log.details["report_artifact_id"] == str(report_artifact.artifact_id)
+    app.dependency_overrides.clear()
+
+
+def test_generate_report_draft_marks_sparse_sections_as_needing_evidence(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_task_with_workspace(session)
+    source = create_source(session, task)
+    session.add(
+        Evidence(
+            workspace=task.workspace,
+            task=task,
+            source=source,
+            evidence_type="metric",
+            subject="市场规模",
+            evidence_text="2024 年中国新能源汽车市场规模达到 1.2 万亿元。",
+            quote="2024 年中国新能源汽车市场规模达到 1.2 万亿元。",
+            metric_name="市场规模",
+            value_text="1.2 万亿元",
+            numeric_value=1.2,
+            unit="万亿元",
+            region="中国",
+            time_range="2024",
+            source_location="第 1 行",
+            confidence_score=90,
+            status="extracted",
+            fingerprint="sparse-draft-fingerprint-1",
+            evidence_metadata={"extractor_version": "test"},
+            created_by="user-1",
+        )
+    )
+    session.commit()
+
+    response = client.post(f"/api/v1/research-tasks/{task.task_id}/drafts/generate", json={})
+
+    assert response.status_code == 201
+    draft = response.json()["draft"]
+    assert draft["status"] == "needs_evidence"
+    assert any(section["status"] == "needs_evidence" and section["missing_evidence_note"] for section in draft["sections"])
+    assert "待补证" in draft["markdown"]
+    app.dependency_overrides.clear()
+
+
+def test_report_draft_generation_is_idempotent_until_forced(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_task_with_workspace(session)
+    source = create_source(session, task)
+    add_evidence(session, task, source)
+
+    first = client.post(f"/api/v1/research-tasks/{task.task_id}/drafts/generate", json={"created_by": "writer-1"})
+    second = client.post(f"/api/v1/research-tasks/{task.task_id}/drafts/generate", json={"created_by": "writer-1"})
+    forced = client.post(f"/api/v1/research-tasks/{task.task_id}/drafts/generate", json={"created_by": "writer-1", "force": True})
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert forced.status_code == 201
+    assert first.json()["created"] is True
+    assert second.json()["created"] is False
+    assert first.json()["draft"]["draft_id"] == second.json()["draft"]["draft_id"]
+    assert forced.json()["created"] is True
+    assert forced.json()["draft"]["version"] == 2
+    assert len(session.scalars(select(ReportDraft).where(ReportDraft.task_id == task.task_id)).all()) == 2
+    app.dependency_overrides.clear()
+
+
+def test_list_latest_and_get_report_draft(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_task_with_workspace(session)
+    source = create_source(session, task)
+    add_evidence(session, task, source)
+    generated = client.post(f"/api/v1/research-tasks/{task.task_id}/drafts/generate", json={}).json()["draft"]
+
+    list_response = client.get(f"/api/v1/research-tasks/{task.task_id}/drafts")
+    latest_response = client.get(f"/api/v1/research-tasks/{task.task_id}/drafts/latest")
+    get_response = client.get(f"/api/v1/research-tasks/{task.task_id}/drafts/{generated['draft_id']}")
+
+    assert list_response.status_code == 200
+    assert latest_response.status_code == 200
+    assert get_response.status_code == 200
+    assert list_response.json()[0]["draft_id"] == generated["draft_id"]
+    assert latest_response.json()["draft_id"] == generated["draft_id"]
+    assert get_response.json()["draft_id"] == generated["draft_id"]
+    app.dependency_overrides.clear()
+
+
+def test_generate_report_draft_requires_evidence_and_marks_draft_pool_blocked(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_task_with_workspace(session)
+
+    response = client.post(f"/api/v1/research-tasks/{task.task_id}/drafts/generate", json={})
+
+    assert response.status_code == 409
+    assert "证据池为空" in response.json()["detail"]
+    session.refresh(task.workspace)
+    assert task.workspace.draft_pool_status == WorkspacePoolStatus.BLOCKED
+    assert task.workspace.pool_statuses["draft"] == WorkspacePoolStatus.BLOCKED.value
+    app.dependency_overrides.clear()
+
+
+def test_generate_report_draft_requires_confirmed_plan(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_task_with_workspace(session, plan_status=PlanStatus.WAITING_CONFIRMATION)
+    source = create_source(session, task)
+    add_evidence(session, task, source)
+
+    response = client.post(f"/api/v1/research-tasks/{task.task_id}/drafts/generate", json={})
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "研究计划尚未确认，不能生成报告初稿。"
+    assert session.scalars(select(ReportDraft).where(ReportDraft.task_id == task.task_id)).first() is None
+    app.dependency_overrides.clear()
+
+
+def test_report_draft_endpoints_return_404_for_missing_task_or_draft(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_task_with_workspace(session)
+    missing_id = UUID("550e8400-e29b-41d4-a716-446655440000")
+
+    missing_task_response = client.get(f"/api/v1/research-tasks/{missing_id}/drafts")
+    missing_latest_response = client.get(f"/api/v1/research-tasks/{task.task_id}/drafts/latest")
+    missing_draft_response = client.get(f"/api/v1/research-tasks/{task.task_id}/drafts/{missing_id}")
+
+    assert missing_task_response.status_code == 404
+    assert missing_task_response.json()["detail"] == "未找到研究任务。"
+    assert missing_latest_response.status_code == 404
+    assert missing_latest_response.json()["detail"] == "暂无报告初稿，请先生成。"
+    assert missing_draft_response.status_code == 404
+    assert missing_draft_response.json()["detail"] == "报告初稿不存在。"
+    app.dependency_overrides.clear()
