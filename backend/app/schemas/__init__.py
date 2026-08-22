@@ -1,4 +1,5 @@
 from app.schemas.common import SchemaBase
+from app.schemas.citation_trace import CitationTraceGenerateRequest, CitationTraceGenerationResult, CitationTraceRead
 from app.schemas.evidence import EvidenceExtractRequest, EvidenceExtractionResult, EvidenceRead
 from app.schemas.research_plan import (
     PlanConfirmationRead,
@@ -27,6 +28,9 @@ from app.schemas.source import (
 
 __all__ = [
     "PlanConfirmationRead",
+    "CitationTraceGenerateRequest",
+    "CitationTraceGenerationResult",
+    "CitationTraceRead",
     "PlanConfirmationRequest",
     "ResearchPlanCreate",
     "ResearchPlanRead",

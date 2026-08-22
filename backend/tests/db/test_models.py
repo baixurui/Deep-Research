@@ -4,6 +4,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from app.db.base import Base
 from app.models.evidence import Evidence
+from app.models.citation_trace import CitationTrace
 from app.models.agent_run import AgentRun
 from app.models.operation_log import OperationLog
 from app.models.plan_confirmation import PlanConfirmation
@@ -138,6 +139,31 @@ def test_key_foreign_key_relationships_are_declared() -> None:
         coverage={"coverage_percent": 100},
         created_by="user-1",
     )
+    citation = CitationTrace(
+        workspace=workspace,
+        task=task,
+        draft=draft,
+        evidence=evidence,
+        source=source,
+        citation_key="summary-C1::fingerprint-1",
+        citation_label="R1.1",
+        section_id="summary",
+        section_title="摘要",
+        claim_id="summary-C1",
+        claim_type="fact",
+        claim_text="市场规模方面，市场规模为 1.2 万亿元。",
+        claim_status="supported",
+        support_status="direct_support",
+        support_score=90,
+        support_reason="Evidence 可直接支撑该 Claim。",
+        quote_excerpt="2024 年市场规模达到 1.2 万亿元。",
+        source_location="第 1 行",
+        source_name="国家统计局",
+        source_snapshot={"source_name": "国家统计局"},
+        evidence_snapshot={"subject": "市场规模"},
+        sort_order=1,
+        created_by="user-1",
+    )
     log = OperationLog(task=task, actor_id="user-1", action="create", target_type="task")
 
     assert confirmation.task is task
@@ -152,6 +178,11 @@ def test_key_foreign_key_relationships_are_declared() -> None:
     assert evidence.source is source
     assert draft.task is task
     assert draft.workspace is workspace
+    assert citation.task is task
+    assert citation.workspace is workspace
+    assert citation.draft is draft
+    assert citation.evidence is evidence
+    assert citation.source is source
     assert log.task is task
 
 
@@ -162,6 +193,7 @@ def test_all_required_tables_use_postgresql_jsonb_for_structured_fields() -> Non
         "sources": {"metadata"},
         "evidence": {"metadata"},
         "report_drafts": {"sections", "evidence_ids", "chart_suggestions", "coverage", "metadata"},
+        "citation_traces": {"source_snapshot", "evidence_snapshot", "metadata"},
         "agent_runs": {"input_summary", "output_summary"},
         "workspace_artifacts": {"metadata"},
         "operation_logs": {"details"},
@@ -182,6 +214,7 @@ def test_all_domain_tables_are_present() -> None:
         "sources",
         "evidence",
         "report_drafts",
+        "citation_traces",
         "agent_runs",
         "workspace_artifacts",
         "operation_logs",

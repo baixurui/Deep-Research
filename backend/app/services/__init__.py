@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.services.citation_trace_service import CitationTraceService
 from app.services.evidence_service import EvidenceService
 from app.services.planning_service import PlanningService
 from app.services.research_task_service import ResearchTaskService
@@ -9,6 +10,7 @@ from app.services.workspace_service import WorkspaceService
 
 __all__ = [
     "EvidenceService",
+    "CitationTraceService",
     "PlanningService",
     "ReportDraftService",
     "ResearchTaskService",
