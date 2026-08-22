@@ -4,14 +4,17 @@ import { notFound } from "next/navigation";
 import { CitationTraceWorkbench } from "../../../../components/citation-trace-workbench";
 import { HumanReviewWorkbench } from "../../../../components/human-review-workbench";
 import { QualityReviewWorkbench } from "../../../../components/quality-review-workbench";
+import { ReportExportWorkbench } from "../../../../components/report-export-workbench";
 import { ReportDraftWorkbench } from "../../../../components/report-draft-workbench";
 import { SharedWorkspaceSummary } from "../../../../components/shared-workspace-summary";
 import {
   ApiError,
   getEvidenceForTask,
+  getExportsForDraft,
   getHumanReviewsForDraft,
   getLatestCitationsForTask,
   getLatestDraftForTask,
+  getLatestExportForTask,
   getLatestHumanReviewForTask,
   getLatestPlanForTask,
   getLatestQualityReviewForTask,
@@ -24,6 +27,8 @@ import type {
   HumanReviewApplyResult,
   HumanReviewRevision,
   QualityReviewRunResult,
+  ReportExport,
+  ReportExportCreateResult,
   ResearchEvidence,
   ResearchPlan,
   ResearchReportDraft,
@@ -44,9 +49,12 @@ export default async function ResearchTaskDraftPage({ params }: { params: Promis
   const canGenerate = latestPlan?.status === "confirmed" && workspace?.init_status === "ready" && evidence.length > 0;
   const canTrace = workspace?.init_status === "ready" && latestDraft !== null;
   const canReview = canTrace;
-  const [humanReviewResult, humanReviewHistory] = await Promise.all([
+  const canExport = canTrace;
+  const [humanReviewResult, humanReviewHistory, latestExportResult, exportHistory] = await Promise.all([
     loadLatestHumanReviewResult(task.task_id),
-    latestDraft ? loadHumanReviews(task.task_id, latestDraft.draft_id) : Promise.resolve([])
+    latestDraft ? loadHumanReviews(task.task_id, latestDraft.draft_id) : Promise.resolve([]),
+    latestDraft ? loadLatestExportResultForDraft(task.task_id, latestDraft.draft_id) : Promise.resolve(null),
+    latestDraft ? loadReportExports(task.task_id, latestDraft.draft_id) : Promise.resolve([])
   ]);
 
   return (
@@ -91,6 +99,14 @@ export default async function ResearchTaskDraftPage({ params }: { params: Promis
             initialResult={humanReviewResult}
             initialHistory={humanReviewHistory}
             canApply={canReview}
+          />
+          <ReportExportWorkbench
+            taskId={task.task_id}
+            draft={latestDraft}
+            qualityReviewResult={qualityReviewResult}
+            initialResult={latestExportResult}
+            initialHistory={exportHistory}
+            canExport={canExport}
           />
         </div>
         <SharedWorkspaceSummary workspaceId={task.workspace_id ?? "未初始化"} workspace={workspace} />
@@ -190,6 +206,29 @@ async function loadLatestHumanReviewResult(taskId: string): Promise<HumanReviewA
 async function loadHumanReviews(taskId: string, draftId: string): Promise<HumanReviewRevision[]> {
   try {
     return await getHumanReviewsForDraft(taskId, draftId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return [];
+    }
+    throw error;
+  }
+}
+
+async function loadLatestExportResultForDraft(taskId: string, draftId: string): Promise<ReportExportCreateResult | null> {
+  try {
+    const result = await getLatestExportForTask(taskId);
+    return result.draft_id === draftId ? result : null;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function loadReportExports(taskId: string, draftId: string): Promise<ReportExport[]> {
+  try {
+    return await getExportsForDraft(taskId, draftId);
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return [];

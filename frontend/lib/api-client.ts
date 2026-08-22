@@ -5,6 +5,9 @@ import type {
   ConfirmationAction,
   EvidenceExtractRequest,
   EvidenceExtractionResult,
+  ReportExport,
+  ReportExportCreateRequest,
+  ReportExportCreateResult,
   HumanReviewApplyRequest,
   HumanReviewApplyResult,
   HumanReviewRevision,
@@ -88,6 +91,9 @@ const backendErrorTranslations: Record<string, string> = {
   "Quality review generation failed": "质量门禁运行失败，请稍后重试。",
   "Human review failed": "人审修订失败，请稍后重试。",
   "Human review generation failed": "人审修订失败，请稍后重试。",
+  "Report export failed": "版本导出失败，请稍后重试。",
+  "Report export generation failed": "版本导出失败，请稍后重试。",
+  "Report export not found": "未找到版本导出记录。",
   "Shared workspace not found": "未找到共享工作区。",
   "Shared Workspace is not initialized": "共享工作区尚未初始化，请返回任务详情检查工作区状态。",
   "Shared Workspace is not ready": "共享工作区尚未就绪，请稍后重试或返回任务详情检查工作区状态。",
@@ -140,7 +146,14 @@ const fieldLabels: Record<string, string> = {
   quality_review_id: "质量门禁记录",
   replacement_summary: "替换摘要",
   replacement_claims: "替换 Claim",
-  clear_missing_evidence_note: "清除待补证标记"
+  clear_missing_evidence_note: "清除待补证标记",
+  export_format: "导出格式",
+  require_quality_passed: "质量门禁",
+  include_citations: "引用溯源",
+  include_quality_review: "质量门禁快照",
+  include_human_review: "人审修订快照",
+  include_evidence: "证据快照",
+  include_sources: "来源快照"
 };
 
 export function translateApiErrorMessage(detail: unknown, status?: number): string {
@@ -374,6 +387,18 @@ export function buildLatestHumanReviewForTaskUrl(taskId: string): string {
   return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/human-reviews/latest`;
 }
 
+export function buildExportsForDraftUrl(taskId: string, draftId: string): string {
+  return `${buildDraftForTaskUrl(taskId, draftId)}/exports`;
+}
+
+export function buildLatestExportForTaskUrl(taskId: string): string {
+  return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/exports/latest`;
+}
+
+export function buildExportDownloadUrl(taskId: string, exportId: string): string {
+  return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/exports/${encodePathSegment(exportId)}/download`;
+}
+
 export function createResearchTask(payload: ResearchTaskCreateInput): Promise<ResearchTask> {
   return requestJson<ResearchTask>(buildTasksUrl(), {
     method: "POST",
@@ -446,6 +471,14 @@ export function getHumanReviewsForDraft(taskId: string, draftId: string): Promis
 
 export function getLatestHumanReviewForTask(taskId: string): Promise<HumanReviewApplyResult> {
   return requestJson<HumanReviewApplyResult>(buildLatestHumanReviewForTaskUrl(taskId));
+}
+
+export function getExportsForDraft(taskId: string, draftId: string): Promise<ReportExport[]> {
+  return requestJson<ReportExport[]>(buildExportsForDraftUrl(taskId, draftId));
+}
+
+export function getLatestExportForTask(taskId: string): Promise<ReportExportCreateResult> {
+  return requestJson<ReportExportCreateResult>(buildLatestExportForTaskUrl(taskId));
 }
 
 export function generateResearchPlan(taskId: string): Promise<ResearchPlan | QueuedPlanJob> {
@@ -559,6 +592,22 @@ export function applyHumanReview(taskId: string, draftId: string, payload: Human
       replacement_claims: payload.replacement_claims ?? null,
       clear_missing_evidence_note: payload.clear_missing_evidence_note ?? true,
       created_by: payload.created_by ?? "local-user"
+    })
+  });
+}
+
+export function createReportExport(taskId: string, draftId: string, payload: ReportExportCreateRequest = {}): Promise<ReportExportCreateResult> {
+  return requestJson<ReportExportCreateResult>(buildExportsForDraftUrl(taskId, draftId), {
+    method: "POST",
+    body: JSON.stringify({
+      created_by: payload.created_by ?? "local-user",
+      export_format: payload.export_format ?? "markdown_zip",
+      require_quality_passed: payload.require_quality_passed ?? true,
+      include_citations: payload.include_citations ?? true,
+      include_quality_review: payload.include_quality_review ?? true,
+      include_human_review: payload.include_human_review ?? true,
+      include_evidence: payload.include_evidence ?? true,
+      include_sources: payload.include_sources ?? true
     })
   });
 }
