@@ -7,6 +7,7 @@ from app.schemas.research_plan import (
     ResearchPlanCreate,
     ResearchPlanRead,
 )
+from app.schemas.quality_review import QualityReviewRead, QualityReviewRunRequest, QualityReviewRunResult
 from app.schemas.report_draft import (
     DraftChartSuggestionRead,
     DraftClaimRead,
@@ -32,6 +33,9 @@ __all__ = [
     "CitationTraceGenerationResult",
     "CitationTraceRead",
     "PlanConfirmationRequest",
+    "QualityReviewRead",
+    "QualityReviewRunRequest",
+    "QualityReviewRunResult",
     "ResearchPlanCreate",
     "ResearchPlanRead",
     "ReportDraftGenerateRequest",

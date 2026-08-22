@@ -1,6 +1,6 @@
 # 行业信息助手
 
-本项目是行业信息助手 V1 的前后端骨架，已覆盖研究任务创建、Shared Workspace 初始化、研究计划生成、用户确认、F3 资料接入、F4 证据池、F5 报告初稿生成与 F6 引用溯源的本地联调路径。
+本项目是行业信息助手 V1 的前后端骨架，已覆盖研究任务创建、Shared Workspace 初始化、研究计划生成、用户确认、F3 资料接入、F4 证据池、F5 报告初稿生成、F6 引用溯源与 F7 质量门禁的本地联调路径。
 
 ## 当前边界
 
@@ -10,7 +10,8 @@
 - F4 证据池已支持从规范化文档抽取事实、指标和表格行，写入 Evidence 表，并在资料接入页展示可筛选证据表。
 - F5 报告初稿已支持基于证据池生成版本化 Markdown、章节结构、Claim-Evidence 绑定、基础图表草稿建议和覆盖率统计。
 - F6 引用溯源已支持把报告 Claim 展开为可回跳 Evidence、来源卡片、原文位置和引用片段的 CitationTrace 记录，并标记弱证据、无证据和来源不可复查。
-- 暂不实现 F7-F9 的质量门禁、人审版本和导出完整流程。
+- F7 质量门禁已支持基于 CitationTrace 生成 ReviewRecord，判断通过、需修订或阻断，写入审核记录池、质量门禁快照和操作日志。
+- 暂不实现 F8-F9 的人审版本和导出完整流程。
 
 ## 环境要求
 
@@ -72,6 +73,12 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 - `GET /api/v1/research-tasks/{task_id}/citations/latest`
 - `POST /api/v1/research-tasks/{task_id}/drafts/{draft_id}/citations/trace`
 
+质量门禁相关接口：
+
+- `GET /api/v1/research-tasks/{task_id}/drafts/{draft_id}/quality-reviews`
+- `GET /api/v1/research-tasks/{task_id}/quality-reviews/latest`
+- `POST /api/v1/research-tasks/{task_id}/drafts/{draft_id}/quality-reviews/run`
+
 ## Celery 队列运行
 
 默认 `TASK_RUNNER=sync`，生成研究计划时同步返回计划。若要启用生产队列模式，将 `backend/.env` 中的 `TASK_RUNNER` 改为 `celery`，并启动 Worker：
@@ -102,7 +109,7 @@ pnpm dev
 
 确认研究计划后可访问：`http://127.0.0.1:3000/research-tasks/{task_id}/ingestion`。该页面同时包含资料接入工作台、证据池工作台和报告初稿入口。
 
-生成报告初稿后可访问：`http://127.0.0.1:3000/research-tasks/{task_id}/draft`。该页面展示章节结构、Claim-Evidence 绑定、基础图表建议、Markdown 预览和引用溯源工作台。
+生成报告初稿后可访问：`http://127.0.0.1:3000/research-tasks/{task_id}/draft`。该页面展示章节结构、Claim-Evidence 绑定、基础图表建议、Markdown 预览、引用溯源工作台和质量门禁工作台。
 
 ## 前端测试和构建
 

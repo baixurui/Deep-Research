@@ -2,7 +2,7 @@
 
 ## 1. 设计原则
 
-本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源增量。不包含 F7 质量门禁、F8 人审修订和 F9 版本导出的接口。
+本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源和 `F7` 质量门禁增量。不包含 F8 人审修订和 F9 版本导出的接口。
 
 API 设计遵循以下原则：
 
@@ -563,11 +563,92 @@ API 设计遵循以下原则：
 - 其余引用生成 `direct_support`。
 - 生成成功后写入 `citation_trace_snapshot` artifact，由 `LeadWriter` 负责。
 - 生成成功后写入 `citation_traces_generated` 操作日志。
-- 引用溯源不改变任务主状态，也不提前运行 F7 质量门禁。
+- 引用溯源不改变任务主状态；F7 质量门禁会消费 CitationTrace 独立生成 ReviewRecord。
 
 ---
 
-## 12. 错误码
+## 12. 质量门禁
+
+### 查询指定初稿质量门禁记录
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/{draft_id}/quality-reviews`
+
+按创建时间倒序返回指定报告初稿的 ReviewRecord 列表。
+
+### 查询最新初稿质量门禁记录
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/quality-reviews/latest`
+
+返回最新报告初稿的最新质量门禁结果。若最新初稿尚未运行质量门禁，返回 `404`。
+
+### 运行质量门禁
+
+- **请求方式 (Method):** `POST`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/{draft_id}/quality-reviews/run`
+- **Content-Type:** `application/json`
+
+请求体：
+
+```json
+{
+  "force": false,
+  "auto_trace": true,
+  "created_by": "local-user",
+  "min_citation_coverage_percent": 85,
+  "min_direct_support_percent": 60,
+  "max_weak_support_percent": 30,
+  "min_quality_score": 75,
+  "allow_missing_evidence": false,
+  "allow_source_unavailable": false
+}
+```
+
+响应核心字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `created` | boolean | 是否创建了新的审核记录；输入未变化且 `force=false` 时复用 |
+| `review` | object | ReviewRecord 主体 |
+
+`ReviewRecord` 关键字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `review_id` | uuid | 质量门禁记录 ID |
+| `draft_id` | uuid | 所属报告初稿 ID |
+| `status` | string | `passed`、`needs_revision` 或 `blocked` |
+| `score` | number | 综合质量评分 |
+| `decision_reason` | string | 门禁结论说明 |
+| `citation_coverage_percent` | number | Claim 引用覆盖率 |
+| `direct_support_percent` | number | Claim 直接支撑率 |
+| `weak_support_percent` | number | 弱证据占比 |
+| `claim_count` | number | Claim 数量 |
+| `citation_count` | number | CitationTrace 数量 |
+| `blocker_count` | number | 阻断项数量 |
+| `warning_count` | number | 警告项数量 |
+| `thresholds` | object | 本次门禁阈值 |
+| `checks` | array | 规则检查结果 |
+| `findings` | array | Claim、引用或章节级发现 |
+| `section_reviews` | array | 章节级审核摘要 |
+| `required_actions` | array | 修订动作清单 |
+
+### 质量门禁规则
+
+- 运行前要求任务、报告初稿存在且 Shared Workspace 已就绪。
+- `auto_trace=true` 且当前初稿尚无 CitationTrace 时，系统先生成引用溯源。
+- `auto_trace=false` 且当前初稿尚无 CitationTrace 时返回 `409`。
+- Claim 不存在、引用覆盖率低于阈值、存在无证据 Claim 或来源不可复查引用时产生阻断项。
+- 直接支撑率不足、弱证据占比过高或章节仍待补证时产生警告项。
+- 有阻断项时状态为 `blocked`；无阻断但有警告或评分不足时状态为 `needs_revision`；全部达标时状态为 `passed`。
+- 运行成功后写入 `quality_review_snapshot` artifact，由 `CriticMaster` 负责。
+- 运行成功后写入 `quality_review_completed` 操作日志。
+- 运行成功后更新审核记录池：通过为 `ready`，需修订为 `active`，阻断为 `blocked`。
+
+---
+
+## 13. 错误码
 
 | 错误码 | 场景 | 处理建议 |
 |---|---|---|
@@ -582,10 +663,12 @@ API 设计遵循以下原则：
 | `DRAFT_EVIDENCE_EMPTY` | 证据池为空，无法生成报告初稿 | 先接入资料并抽取证据 |
 | `DRAFT_NOT_FOUND` | 报告初稿不存在 | 先生成初稿或检查 `draft_id` |
 | `CITATION_TRACE_NOT_FOUND` | 引用溯源不存在 | 先生成引用溯源或检查 `draft_id` |
+| `QUALITY_REVIEW_NOT_FOUND` | 质量门禁记录不存在 | 先运行质量门禁或检查 `draft_id` |
+| `QUALITY_REVIEW_INPUT_MISSING` | 未生成引用溯源且不允许自动补全 | 先生成引用溯源或开启 `auto_trace` |
 
 ---
 
-## 13. 状态流转约束
+## 14. 状态流转约束
 
 ```text
 created → planning → waiting_confirmation → ready_for_ingestion → ingesting
@@ -598,4 +681,4 @@ created → planning → waiting_confirmation → ready_for_ingestion → ingest
 - `blocked_by_missing_input`
 - `cancelled`
 
-计划确认后允许进入资料接入；来源接入成功后任务进入 `ingesting`。证据抽取、报告初稿生成和引用溯源不单独推进任务状态，但会更新 Shared Workspace 产物、操作日志和相关池状态。
+计划确认后允许进入资料接入；来源接入成功后任务进入 `ingesting`。证据抽取、报告初稿生成、引用溯源和质量门禁不单独推进任务状态，但会更新 Shared Workspace 产物、操作日志和相关池状态。

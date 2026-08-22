@@ -7,6 +7,9 @@ import type {
   EvidenceExtractionResult,
   PlanConfirmation,
   QueuedPlanJob,
+  QualityReview,
+  QualityReviewRunRequest,
+  QualityReviewRunResult,
   ResearchEvidence,
   ResearchPlan,
   ResearchReportDraft,
@@ -78,6 +81,8 @@ const backendErrorTranslations: Record<string, string> = {
   "Evidence extraction failed": "证据抽取失败，请稍后重试。",
   "Report draft generation failed": "报告初稿生成失败，请稍后重试。",
   "Citation trace generation failed": "引用溯源生成失败，请稍后重试。",
+  "Quality review failed": "质量门禁运行失败，请稍后重试。",
+  "Quality review generation failed": "质量门禁运行失败，请稍后重试。",
   "Shared workspace not found": "未找到共享工作区。",
   "Shared Workspace is not initialized": "共享工作区尚未初始化，请返回任务详情检查工作区状态。",
   "Shared Workspace is not ready": "共享工作区尚未就绪，请稍后重试或返回任务详情检查工作区状态。",
@@ -332,6 +337,18 @@ export function buildLatestCitationsForTaskUrl(taskId: string): string {
   return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/citations/latest`;
 }
 
+export function buildQualityReviewsForDraftUrl(taskId: string, draftId: string): string {
+  return `${buildDraftForTaskUrl(taskId, draftId)}/quality-reviews`;
+}
+
+export function buildQualityReviewRunUrl(taskId: string, draftId: string): string {
+  return `${buildQualityReviewsForDraftUrl(taskId, draftId)}/run`;
+}
+
+export function buildLatestQualityReviewForTaskUrl(taskId: string): string {
+  return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/quality-reviews/latest`;
+}
+
 export function createResearchTask(payload: ResearchTaskCreateInput): Promise<ResearchTask> {
   return requestJson<ResearchTask>(buildTasksUrl(), {
     method: "POST",
@@ -388,6 +405,14 @@ export function getCitationsForDraft(taskId: string, draftId: string): Promise<C
 
 export function getLatestCitationsForTask(taskId: string): Promise<CitationTraceGenerationResult> {
   return requestJson<CitationTraceGenerationResult>(buildLatestCitationsForTaskUrl(taskId));
+}
+
+export function getQualityReviewsForDraft(taskId: string, draftId: string): Promise<QualityReview[]> {
+  return requestJson<QualityReview[]>(buildQualityReviewsForDraftUrl(taskId, draftId));
+}
+
+export function getLatestQualityReviewForTask(taskId: string): Promise<QualityReviewRunResult> {
+  return requestJson<QualityReviewRunResult>(buildLatestQualityReviewForTaskUrl(taskId));
 }
 
 export function generateResearchPlan(taskId: string): Promise<ResearchPlan | QueuedPlanJob> {
@@ -467,6 +492,23 @@ export function traceDraftCitations(
     body: JSON.stringify({
       force: payload.force ?? false,
       created_by: payload.created_by ?? "local-user"
+    })
+  });
+}
+
+export function runQualityReview(taskId: string, draftId: string, payload: QualityReviewRunRequest = {}): Promise<QualityReviewRunResult> {
+  return requestJson<QualityReviewRunResult>(buildQualityReviewRunUrl(taskId, draftId), {
+    method: "POST",
+    body: JSON.stringify({
+      force: payload.force ?? false,
+      auto_trace: payload.auto_trace ?? true,
+      created_by: payload.created_by ?? "local-user",
+      min_citation_coverage_percent: payload.min_citation_coverage_percent ?? 85,
+      min_direct_support_percent: payload.min_direct_support_percent ?? 60,
+      max_weak_support_percent: payload.max_weak_support_percent ?? 30,
+      min_quality_score: payload.min_quality_score ?? 75,
+      allow_missing_evidence: payload.allow_missing_evidence ?? false,
+      allow_source_unavailable: payload.allow_source_unavailable ?? false
     })
   });
 }

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { CitationTraceWorkbench } from "../../../../components/citation-trace-workbench";
+import { QualityReviewWorkbench } from "../../../../components/quality-review-workbench";
 import { ReportDraftWorkbench } from "../../../../components/report-draft-workbench";
 import { SharedWorkspaceSummary } from "../../../../components/shared-workspace-summary";
 import {
@@ -10,24 +11,27 @@ import {
   getLatestCitationsForTask,
   getLatestDraftForTask,
   getLatestPlanForTask,
+  getLatestQualityReviewForTask,
   getResearchTask,
   getSharedWorkspace
 } from "../../../../lib/api-client";
 import { buildTaskIngestionPath, buildTaskPath } from "../../../../lib/routes";
-import type { CitationTraceGenerationResult, ResearchEvidence, ResearchPlan, ResearchReportDraft, SharedWorkspace } from "../../../../lib/types";
+import type { CitationTraceGenerationResult, QualityReviewRunResult, ResearchEvidence, ResearchPlan, ResearchReportDraft, SharedWorkspace } from "../../../../lib/types";
 
 export default async function ResearchTaskDraftPage({ params }: { params: Promise<{ taskId: string }> }) {
   const { taskId } = await params;
   const task = await loadTask(taskId);
   const workspace = task.workspace_id ? await loadWorkspace(task.workspace_id) : null;
-  const [evidence, latestDraft, latestPlan, citationResult] = await Promise.all([
+  const [evidence, latestDraft, latestPlan, citationResult, qualityReviewResult] = await Promise.all([
     loadEvidence(task.task_id),
     loadLatestDraft(task.task_id),
     loadLatestPlan(task.task_id),
-    loadLatestCitationResult(task.task_id)
+    loadLatestCitationResult(task.task_id),
+    loadLatestQualityReviewResult(task.task_id)
   ]);
   const canGenerate = latestPlan?.status === "confirmed" && workspace?.init_status === "ready" && evidence.length > 0;
   const canTrace = workspace?.init_status === "ready" && latestDraft !== null;
+  const canReview = canTrace;
 
   return (
     <main className="mx-auto w-full max-w-7xl px-6 py-8">
@@ -63,6 +67,7 @@ export default async function ResearchTaskDraftPage({ params }: { params: Promis
             variant="full"
           />
           <CitationTraceWorkbench taskId={task.task_id} draft={latestDraft} initialResult={citationResult} canTrace={canTrace} />
+          <QualityReviewWorkbench taskId={task.task_id} draft={latestDraft} initialResult={qualityReviewResult} canReview={canReview} />
         </div>
         <SharedWorkspaceSummary workspaceId={task.workspace_id ?? "未初始化"} workspace={workspace} />
       </section>
@@ -128,6 +133,17 @@ async function loadLatestPlan(taskId: string): Promise<ResearchPlan | null> {
 async function loadLatestCitationResult(taskId: string): Promise<CitationTraceGenerationResult | null> {
   try {
     return await getLatestCitationsForTask(taskId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function loadLatestQualityReviewResult(taskId: string): Promise<QualityReviewRunResult | null> {
+  try {
+    return await getLatestQualityReviewForTask(taskId);
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return null;
