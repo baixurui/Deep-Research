@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { confirmResearchPlan } from "../lib/api-client";
+import { buildTaskIngestionPath, buildTaskPath } from "../lib/routes";
 import { isPlanWaitingConfirmation, planStatusLabel } from "../lib/status";
 import type { ConfirmationAction, PlanStatus } from "../lib/types";
 import { Button } from "./ui/button";
@@ -49,7 +50,7 @@ export function PlanConfirmationActions({ planId, taskId, planStatus }: PlanConf
         return;
       }
 
-      router.push(`/research-tasks/${result.task_id || taskId}`);
+      router.push(buildTaskIngestionPath(result.task_id || taskId));
       router.refresh();
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "操作失败，请稍后重试。");
@@ -69,9 +70,9 @@ export function PlanConfirmationActions({ planId, taskId, planStatus }: PlanConf
             计划当前状态：{planStatusLabel(planStatus)}
           </div>
           <Button asChild className="w-full gap-2 bg-indigo-600 hover:bg-indigo-700">
-            <Link href={`/research-tasks/${taskId}`}>
+            <Link href={planStatus === "confirmed" ? buildTaskIngestionPath(taskId) : buildTaskPath(taskId)}>
               <CheckCircle2 className="size-4" aria-hidden="true" />
-              返回任务详情
+              {planStatus === "confirmed" ? "进入资料接入" : "返回任务详情"}
             </Link>
           </Button>
         </div>

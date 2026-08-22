@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { SharedWorkspaceSummary } from "../../../components/shared-workspace-summary";
 import { TaskStatusCard } from "../../../components/task-status-card";
 import { ApiError, getLatestPlanForTask, getResearchTask, getSharedWorkspace } from "../../../lib/api-client";
+import { buildTaskIngestionPath } from "../../../lib/routes";
 import { isPlanWaitingConfirmation, taskStatusLabel } from "../../../lib/status";
 import type { ResearchPlan, SharedWorkspace } from "../../../lib/types";
 
@@ -46,6 +47,12 @@ export default async function ResearchTaskDetailPage({ params }: { params: Promi
         <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-4">
           <p className="text-sm font-semibold text-emerald-800">研究计划已确认</p>
           <p className="mt-1 text-xs text-emerald-700">任务已完成第一阶段确认，可进入资料接入准备。</p>
+          <Link
+            href={buildTaskIngestionPath(task.task_id)}
+            className="mt-3 inline-flex items-center justify-center rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+          >
+            进入资料接入
+          </Link>
         </div>
       )}
 
