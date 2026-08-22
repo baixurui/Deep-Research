@@ -13,6 +13,7 @@ import {
   buildExportsForDraftUrl,
   buildHumanReviewApplyUrl,
   buildHumanReviewsForDraftUrl,
+  buildImportDiscoveredSourcesUrl,
   buildLatestDraftForTaskUrl,
   buildLatestCitationsForTaskUrl,
   buildLatestExportForTaskUrl,
@@ -22,6 +23,9 @@ import {
   buildPlanUrl,
   buildQualityReviewRunUrl,
   buildQualityReviewsForDraftUrl,
+  buildSourceDiscoverUrl,
+  buildSourceDiscoveryCandidatesUrl,
+  buildSourceDiscoveryRunsUrl,
   buildSourcesForTaskUrl,
   buildTasksUrl,
   buildTaskUrl,
@@ -44,6 +48,10 @@ describe("api-client URL builders", () => {
 
   it("builds a source list URL for a research task", () => {
     expect(buildSourcesForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/sources");
+    expect(buildSourceDiscoveryRunsUrl("task_001")).toBe("/api/v1/research-tasks/task_001/sources/discovery-runs");
+    expect(buildSourceDiscoveryCandidatesUrl("task_001")).toBe("/api/v1/research-tasks/task_001/sources/discovery-candidates");
+    expect(buildSourceDiscoverUrl("task_001")).toBe("/api/v1/research-tasks/task_001/sources/discover");
+    expect(buildImportDiscoveredSourcesUrl("task_001")).toBe("/api/v1/research-tasks/task_001/sources/import-discovered");
   });
 
   it("builds evidence URLs for a research task and source", () => {
@@ -101,6 +109,12 @@ describe("translateApiErrorMessage", () => {
   it("translates browser and unknown English errors without leaking raw messages", () => {
     expect(translateApiErrorMessage("TypeError: Failed to fetch")).toBe("网络请求失败，请检查后端服务是否可用。");
     expect(translateApiErrorMessage("Unexpected token '<'", 500)).toBe("服务器内部错误，请稍后重试。");
+  });
+
+  it("translates Bocha source discovery errors", () => {
+    expect(translateApiErrorMessage("BOCHA_API_KEY is required", 500)).toBe("缺少博查 API Key，请检查后端环境变量。");
+    expect(translateApiErrorMessage("Bocha search request failed", 502)).toBe("博查搜索请求失败，请稍后重试。");
+    expect(translateApiErrorMessage("Source discovery failed", 500)).toBe("资料发现失败，请稍后重试。");
   });
 
   it("translates validation detail arrays to Chinese", () => {

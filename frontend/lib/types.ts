@@ -34,6 +34,12 @@ export type SourceTier = "tier_1" | "tier_2" | "tier_3" | "tier_4";
 
 export type SourceStatus = "pending" | "processing" | "ready" | "duplicate" | "blocked" | "failed";
 
+export type SourceDiscoveryProvider = "bocha";
+
+export type SourceDiscoveryRunStatus = "completed" | "failed";
+
+export type SourceDiscoveryCandidateStatus = "candidate" | "imported" | "duplicate" | "blocked" | "failed" | "skipped";
+
 export type EvidenceType = "claim" | "metric" | "table_row" | "quote";
 
 export type EvidenceStatus = "extracted" | "needs_review" | "approved" | "rejected";
@@ -175,6 +181,86 @@ export interface SourcePolicyRead {
   max_task_upload_mb: number;
   blocked_url_keywords: string[];
   whitelist_sources: SourcePolicy[];
+}
+
+export interface SourceDiscoveryRequest {
+  query: string;
+  freshness?: "oneDay" | "oneWeek" | "oneMonth" | "oneYear" | "noLimit" | null;
+  count?: number;
+  summary?: boolean;
+  created_by?: string;
+}
+
+export interface SourceDiscoveryRun {
+  run_id: string;
+  workspace_id: string;
+  task_id: string;
+  provider: SourceDiscoveryProvider;
+  status: SourceDiscoveryRunStatus;
+  query: string;
+  freshness: string | null;
+  requested_count: number;
+  returned_count: number;
+  imported_count: number;
+  failed_count: number;
+  search_summary: string | null;
+  metadata: Record<string, unknown>;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SourceDiscoveryCandidate {
+  candidate_id: string;
+  run_id: string;
+  workspace_id: string;
+  task_id: string;
+  source_id: string | null;
+  status: SourceDiscoveryCandidateStatus;
+  title: string;
+  url: string;
+  normalized_url: string;
+  site_name: string | null;
+  snippet: string | null;
+  summary: string | null;
+  published_at: string | null;
+  rank: number;
+  score: number;
+  source_tier_hint: SourceTier;
+  license_status_hint: LicenseStatus;
+  import_error: string | null;
+  raw_candidate: Record<string, unknown>;
+  metadata: Record<string, unknown>;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SourceDiscoveryResult {
+  task_id: string;
+  run: SourceDiscoveryRun;
+  candidates: SourceDiscoveryCandidate[];
+}
+
+export interface SourceDiscoveryImportItem {
+  candidate_id: string;
+  source_type?: Exclude<SourceType, "file">;
+  license_status?: LicenseStatus | null;
+  tier?: SourceTier | null;
+}
+
+export interface SourceDiscoveryImportRequest {
+  candidates: SourceDiscoveryImportItem[];
+  created_by?: string;
+}
+
+export interface SourceDiscoveryImportResult {
+  task_id: string;
+  imported_count: number;
+  duplicate_count: number;
+  failed_count: number;
+  results: SourceIngestionResult[];
+  candidates: SourceDiscoveryCandidate[];
 }
 
 export interface ResearchEvidence {

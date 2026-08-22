@@ -16,6 +16,7 @@ from app.models.research_task import ResearchTask
 from app.models.review_record import ReviewRecord
 from app.models.shared_workspace import SharedWorkspace
 from app.models.source import Source
+from app.models.source_discovery import SourceDiscoveryCandidate, SourceDiscoveryRun
 from app.models.workspace_artifact import WorkspaceArtifact
 
 
@@ -109,6 +110,34 @@ def test_key_foreign_key_relationships_are_declared() -> None:
         access_method="web_fetch",
         tier="tier_1",
         status="ready",
+        created_by="user-1",
+    )
+    discovery_run = SourceDiscoveryRun(
+        workspace=workspace,
+        task=task,
+        provider="bocha",
+        status="completed",
+        query="新能源汽车 2024 市场规模",
+        requested_count=10,
+        returned_count=1,
+        created_by="user-1",
+    )
+    discovery_candidate = SourceDiscoveryCandidate(
+        run=discovery_run,
+        workspace=workspace,
+        task=task,
+        source=source,
+        status="imported",
+        title="国家统计局报告",
+        url="https://www.stats.gov.cn/report.html",
+        normalized_url="https://www.stats.gov.cn/report.html",
+        site_name="国家统计局",
+        snippet="公开统计数据。",
+        rank=1,
+        score=100,
+        source_tier_hint="tier_1",
+        license_status_hint="public",
+        raw_candidate={"name": "国家统计局报告"},
         created_by="user-1",
     )
     run = AgentRun(task=task, agent_id="chief_architect")
@@ -228,6 +257,12 @@ def test_key_foreign_key_relationships_are_declared() -> None:
     assert confirmation.plan is plan
     assert source.task is task
     assert source.workspace is workspace
+    assert discovery_run.task is task
+    assert discovery_run.workspace is workspace
+    assert discovery_candidate.run is discovery_run
+    assert discovery_candidate.task is task
+    assert discovery_candidate.workspace is workspace
+    assert discovery_candidate.source is source
     assert run.task is task
     assert artifact.workspace is workspace
     assert artifact.task is task
@@ -262,6 +297,8 @@ def test_all_required_tables_use_postgresql_jsonb_for_structured_fields() -> Non
         "shared_workspaces": {"pool_statuses"},
         "research_plans": {"hypotheses", "outline", "agent_split", "stage_plan"},
         "sources": {"metadata"},
+        "source_discovery_runs": {"raw_response", "metadata"},
+        "source_discovery_candidates": {"raw_candidate", "metadata"},
         "evidence": {"metadata"},
         "report_drafts": {"sections", "evidence_ids", "chart_suggestions", "coverage", "metadata"},
         "citation_traces": {"source_snapshot", "evidence_snapshot", "metadata"},
@@ -286,6 +323,8 @@ def test_all_domain_tables_are_present() -> None:
         "research_plans",
         "plan_confirmations",
         "sources",
+        "source_discovery_runs",
+        "source_discovery_candidates",
         "evidence",
         "report_drafts",
         "citation_traces",

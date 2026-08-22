@@ -24,7 +24,7 @@ export function CitationTraceWorkbench({ taskId, draft, initialResult, canTrace 
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const traces = result?.traces ?? [];
+  const traces = useMemo(() => result?.traces ?? [], [result?.traces]);
   const groups = useMemo(() => groupTracesByClaim(traces), [traces]);
 
   async function runTrace() {
