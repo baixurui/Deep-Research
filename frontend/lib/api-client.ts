@@ -26,6 +26,12 @@ import type {
   ReportDraftGenerateRequest,
   ReportDraftGenerationResult,
   SharedWorkspace,
+  SourceDiscoveryCandidate,
+  SourceDiscoveryImportRequest,
+  SourceDiscoveryImportResult,
+  SourceDiscoveryRequest,
+  SourceDiscoveryResult,
+  SourceDiscoveryRun,
   SourceBatchResult,
   SourceIngestionResult,
   SourcePolicyRead,
@@ -82,6 +88,9 @@ async function readErrorMessage(response: Response): Promise<string> {
 }
 
 const backendErrorTranslations: Record<string, string> = {
+  "Source discovery failed": "资料发现失败，请稍后重试。",
+  "Bocha search request failed": "博查搜索请求失败，请稍后重试。",
+  "BOCHA_API_KEY is required": "缺少博查 API Key，请检查后端环境变量。",
   "Research task not found": "未找到研究任务。",
   "Research plan not found": "未找到研究计划。",
   "Evidence extraction failed": "证据抽取失败，请稍后重试。",
@@ -115,6 +124,12 @@ const backendErrorTranslations: Record<string, string> = {
 };
 
 const fieldLabels: Record<string, string> = {
+  query: "搜索词",
+  freshness: "时间范围",
+  count: "候选数量",
+  summary: "摘要",
+  candidates: "候选来源",
+  candidate_id: "候选来源",
   action: "操作",
   authorization_confirmed: "授权确认",
   batch_urls: "URL 列表",
@@ -323,6 +338,22 @@ export function buildSourcesForTaskUrl(taskId: string): string {
   return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/sources`;
 }
 
+export function buildSourceDiscoveryRunsUrl(taskId: string): string {
+  return `${buildSourcesForTaskUrl(taskId)}/discovery-runs`;
+}
+
+export function buildSourceDiscoveryCandidatesUrl(taskId: string): string {
+  return `${buildSourcesForTaskUrl(taskId)}/discovery-candidates`;
+}
+
+export function buildSourceDiscoverUrl(taskId: string): string {
+  return `${buildSourcesForTaskUrl(taskId)}/discover`;
+}
+
+export function buildImportDiscoveredSourcesUrl(taskId: string): string {
+  return `${buildSourcesForTaskUrl(taskId)}/import-discovered`;
+}
+
 export function buildEvidenceForTaskUrl(taskId: string): string {
   return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/evidence`;
 }
@@ -426,6 +457,14 @@ export function getSourcesForTask(taskId: string): Promise<ResearchSource[]> {
   return requestJson<ResearchSource[]>(buildSourcesForTaskUrl(taskId));
 }
 
+export function getSourceDiscoveryRuns(taskId: string): Promise<SourceDiscoveryRun[]> {
+  return requestJson<SourceDiscoveryRun[]>(buildSourceDiscoveryRunsUrl(taskId));
+}
+
+export function getSourceDiscoveryCandidates(taskId: string): Promise<SourceDiscoveryCandidate[]> {
+  return requestJson<SourceDiscoveryCandidate[]>(buildSourceDiscoveryCandidatesUrl(taskId));
+}
+
 export function getEvidenceForTask(
   taskId: string,
   filters?: { source_id?: string | null; status?: string | null; subject?: string | null }
@@ -516,6 +555,34 @@ export function ingestSourceBatch(taskId: string, sources: SourceUrlCreateInput[
   return requestJson<SourceBatchResult>(`${buildSourcesForTaskUrl(taskId)}/batch`, {
     method: "POST",
     body: JSON.stringify({ sources })
+  });
+}
+
+export function discoverSources(taskId: string, payload: SourceDiscoveryRequest): Promise<SourceDiscoveryResult> {
+  return requestJson<SourceDiscoveryResult>(buildSourceDiscoverUrl(taskId), {
+    method: "POST",
+    body: JSON.stringify({
+      query: payload.query,
+      freshness: payload.freshness ?? null,
+      count: payload.count ?? 10,
+      summary: payload.summary ?? true,
+      created_by: payload.created_by ?? "local-user"
+    })
+  });
+}
+
+export function importDiscoveredSources(taskId: string, payload: SourceDiscoveryImportRequest): Promise<SourceDiscoveryImportResult> {
+  return requestJson<SourceDiscoveryImportResult>(buildImportDiscoveredSourcesUrl(taskId), {
+    method: "POST",
+    body: JSON.stringify({
+      candidates: payload.candidates.map((candidate) => ({
+        candidate_id: candidate.candidate_id,
+        source_type: candidate.source_type ?? "url",
+        license_status: candidate.license_status ?? null,
+        tier: candidate.tier ?? null
+      })),
+      created_by: payload.created_by ?? "local-user"
+    })
   });
 }
 

@@ -17,6 +17,9 @@ import {
   qualityReviewStatusLabel,
   reportDraftStatusBadgeClass,
   reportDraftStatusLabel,
+  sourceDiscoveryCandidateStatusBadgeClass,
+  sourceDiscoveryCandidateStatusLabel,
+  sourceDiscoveryRunStatusLabel,
   sourceStatusLabel,
   taskStatusLabel,
   workspaceInitStatusLabel,
@@ -51,6 +54,13 @@ describe("taskStatusLabel", () => {
 
   it("returns source status labels", () => {
     expect(sourceStatusLabel("blocked")).toBe("已拦截");
+  });
+
+  it("returns source discovery labels and badge classes", () => {
+    expect(sourceDiscoveryRunStatusLabel("completed")).toBe("已完成");
+    expect(sourceDiscoveryCandidateStatusLabel("candidate")).toBe("候选");
+    expect(sourceDiscoveryCandidateStatusLabel("imported")).toBe("已导入");
+    expect(sourceDiscoveryCandidateStatusBadgeClass("imported")).toContain("emerald");
   });
 
   it("returns evidence labels and badge classes", () => {

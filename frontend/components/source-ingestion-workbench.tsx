@@ -34,13 +34,14 @@ type SourceIngestionWorkbenchProps = {
   canIngest: boolean;
   initialSources: ResearchSource[];
   policy: SourcePolicyRead;
+  onSourcesChanged?: (sources: ResearchSource[]) => void;
 };
 
 const urlLicenseOptions: LicenseStatus[] = ["public", "authorized", "unknown"];
 const fileLicenseOptions: LicenseStatus[] = ["user_uploaded", "authorized"];
 const tierOptions: SourceTier[] = ["tier_1", "tier_2", "tier_3", "tier_4"];
 
-export function SourceIngestionWorkbench({ taskId, canIngest, initialSources, policy }: SourceIngestionWorkbenchProps) {
+export function SourceIngestionWorkbench({ taskId, canIngest, initialSources, policy, onSourcesChanged }: SourceIngestionWorkbenchProps) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("url");
   const [sources, setSources] = useState<ResearchSource[]>(initialSources);
@@ -52,7 +53,12 @@ export function SourceIngestionWorkbench({ taskId, canIngest, initialSources, po
   const failures = sources.filter((source) => source.status === "blocked" || source.status === "failed");
 
   function applyResults(results: SourceIngestionResult[]) {
-    setSources((current) => mergeSources(current, results.map((result) => result.source)));
+    const incoming = results.map((result) => result.source);
+    setSources((current) => {
+      const next = mergeSources(current, incoming);
+      onSourcesChanged?.(next);
+      return next;
+    });
     const duplicateCount = results.filter((result) => result.duplicate_of_source_id).length;
     const readyCount = results.filter((result) => result.source.status === "ready").length;
     const blockedCount = results.filter((result) => result.source.status === "blocked" || result.source.status === "failed").length;

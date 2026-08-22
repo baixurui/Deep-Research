@@ -1,0 +1,299 @@
+"use client";
+
+import { CheckSquare, Globe2, Loader2, Search, Square, WandSparkles } from "lucide-react";
+import type { FormEvent } from "react";
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+
+import { discoverSources, importDiscoveredSources, translateApiErrorMessage } from "../lib/api-client";
+import {
+  licenseStatusLabel,
+  sourceDiscoveryCandidateStatusBadgeClass,
+  sourceDiscoveryCandidateStatusLabel,
+  sourceTierLabel
+} from "../lib/status";
+import type { ResearchSource, SourceDiscoveryCandidate, SourceDiscoveryRun } from "../lib/types";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Textarea } from "./ui/textarea";
+
+type SourceDiscoveryWorkbenchProps = {
+  taskId: string;
+  canDiscover: boolean;
+  initialCandidates: SourceDiscoveryCandidate[];
+  initialRuns: SourceDiscoveryRun[];
+  onSourcesImported: (sources: ResearchSource[]) => void;
+};
+
+const freshnessOptions = [
+  { value: "noLimit", label: "不限时间" },
+  { value: "oneYear", label: "一年内" },
+  { value: "oneMonth", label: "一月内" },
+  { value: "oneWeek", label: "一周内" },
+  { value: "oneDay", label: "一天内" }
+] as const;
+
+export function SourceDiscoveryWorkbench({ taskId, canDiscover, initialCandidates, initialRuns, onSourcesImported }: SourceDiscoveryWorkbenchProps) {
+  const router = useRouter();
+  const [candidates, setCandidates] = useState<SourceDiscoveryCandidate[]>(initialCandidates);
+  const [runs, setRuns] = useState<SourceDiscoveryRun[]>(initialRuns);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(selectableCandidates(initialCandidates).map((candidate) => candidate.candidate_id)));
+  const [pendingDiscover, setPendingDiscover] = useState(false);
+  const [pendingImport, setPendingImport] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const selectable = useMemo(() => selectableCandidates(candidates), [candidates]);
+  const selectedCandidates = selectable.filter((candidate) => selectedIds.has(candidate.candidate_id));
+  const latestRun = runs[0] ?? null;
+
+  async function submitDiscovery(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const query = readString(formData, "query");
+    if (!query) {
+      setErrorMessage("请输入搜索词。");
+      return;
+    }
+
+    setPendingDiscover(true);
+    setMessage(null);
+    setErrorMessage(null);
+    try {
+      const result = await discoverSources(taskId, {
+        query,
+        freshness: readFreshness(formData),
+        count: readCount(formData),
+        summary: formData.get("summary") === "on",
+        created_by: "local-user"
+      });
+      setRuns((current) => [result.run, ...current.filter((run) => run.run_id !== result.run.run_id)]);
+      setCandidates((current) => mergeCandidates(current, result.candidates));
+      setSelectedIds(new Set(selectableCandidates(result.candidates).map((candidate) => candidate.candidate_id)));
+      setMessage(`已发现 ${result.candidates.length} 个候选来源，可勾选后导入来源池。`);
+      router.refresh();
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? translateApiErrorMessage(error.message) : "资料发现失败，请稍后重试。");
+    } finally {
+      setPendingDiscover(false);
+    }
+  }
+
+  async function importSelected() {
+    if (selectedCandidates.length === 0) {
+      setErrorMessage("请至少选择 1 个候选来源。");
+      return;
+    }
+
+    setPendingImport(true);
+    setMessage(null);
+    setErrorMessage(null);
+    try {
+      const result = await importDiscoveredSources(taskId, {
+        candidates: selectedCandidates.map((candidate) => ({
+          candidate_id: candidate.candidate_id,
+          source_type: "url",
+          license_status: candidate.license_status_hint,
+          tier: candidate.source_tier_hint
+        })),
+        created_by: "local-user"
+      });
+      setCandidates((current) => mergeCandidates(current, result.candidates));
+      setSelectedIds(new Set());
+      onSourcesImported(result.results.map((item) => item.source));
+      setMessage(`已导入 ${result.imported_count} 个来源，重复 ${result.duplicate_count} 个，失败 ${result.failed_count} 个。`);
+      router.refresh();
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? translateApiErrorMessage(error.message) : "候选来源导入失败，请稍后重试。");
+    } finally {
+      setPendingImport(false);
+    }
+  }
+
+  function toggleCandidate(candidateId: string) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(candidateId)) {
+        next.delete(candidateId);
+      } else {
+        next.add(candidateId);
+      }
+      return next;
+    });
+  }
+
+  function toggleAll() {
+    setSelectedIds((current) => {
+      if (current.size === selectable.length) {
+        return new Set();
+      }
+      return new Set(selectable.map((candidate) => candidate.candidate_id));
+    });
+  }
+
+  const busy = pendingDiscover || pendingImport;
+
+  return (
+    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">博查资料发现</h2>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Badge className="bg-indigo-50 text-indigo-700">候选 {candidates.length}</Badge>
+            {latestRun && <Badge className="bg-slate-100 text-slate-600">最近 {new Date(latestRun.created_at).toLocaleString("zh-CN")}</Badge>}
+          </div>
+        </div>
+        <Button type="button" variant="outline" className="gap-2" disabled={busy || selectable.length === 0} onClick={toggleAll}>
+          {selectedIds.size === selectable.length && selectable.length > 0 ? <CheckSquare className="size-4" /> : <Square className="size-4" />}
+          全选
+        </Button>
+      </div>
+
+      <div className="grid gap-5 px-5 py-5 xl:grid-cols-[minmax(0,360px)_1fr]">
+        <form className="space-y-4" onSubmit={submitDiscovery}>
+          <label className="block space-y-2">
+            <span className="text-sm font-medium text-slate-700">搜索词</span>
+            <Textarea name="query" rows={4} placeholder="例：新能源汽车 2025 市场规模 政策 竞争格局" required disabled={busy || !canDiscover} />
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block space-y-2">
+              <span className="text-sm font-medium text-slate-700">时间范围</span>
+              <select
+                name="freshness"
+                defaultValue="noLimit"
+                disabled={busy || !canDiscover}
+                className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {freshnessOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block space-y-2">
+              <span className="text-sm font-medium text-slate-700">数量</span>
+              <Input name="count" type="number" min={1} max={20} defaultValue={10} disabled={busy || !canDiscover} />
+            </label>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            <input name="summary" type="checkbox" defaultChecked className="size-4 rounded border-slate-300 text-indigo-600" disabled={busy || !canDiscover} />
+            返回搜索摘要
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" className="gap-2 bg-indigo-600 hover:bg-indigo-700" disabled={busy || !canDiscover}>
+              {pendingDiscover ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
+              发现资料
+            </Button>
+            <Button type="button" variant="outline" className="gap-2" disabled={busy || selectedCandidates.length === 0} onClick={importSelected}>
+              {pendingImport ? <Loader2 className="size-4 animate-spin" /> : <WandSparkles className="size-4" />}
+              导入选中
+            </Button>
+          </div>
+          {!canDiscover && <p className="text-sm text-amber-700">研究计划确认且共享工作区就绪后才能联网发现资料。</p>}
+          {(message || errorMessage) && (
+            <div className={`rounded-lg border px-4 py-3 text-sm ${errorMessage ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`} role="status">
+              {errorMessage ?? message}
+            </div>
+          )}
+        </form>
+
+        <CandidateList candidates={candidates} selectedIds={selectedIds} busy={busy} onToggle={toggleCandidate} />
+      </div>
+    </section>
+  );
+}
+
+function CandidateList({
+  candidates,
+  selectedIds,
+  busy,
+  onToggle
+}: {
+  candidates: SourceDiscoveryCandidate[];
+  selectedIds: Set<string>;
+  busy: boolean;
+  onToggle: (candidateId: string) => void;
+}) {
+  if (candidates.length === 0) {
+    return <div className="rounded-lg border border-dashed border-slate-200 px-5 py-12 text-center text-sm text-slate-400">暂无发现候选来源</div>;
+  }
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-slate-200">
+      <div className="divide-y divide-slate-100">
+        {candidates.map((candidate) => {
+          const selectable = isSelectable(candidate);
+          const checked = selectedIds.has(candidate.candidate_id);
+          return (
+            <article key={candidate.candidate_id} className="grid gap-3 px-4 py-4 sm:grid-cols-[32px_minmax(0,1fr)]">
+              <button
+                type="button"
+                className="mt-1 inline-flex size-8 items-center justify-center rounded-md border border-slate-200 text-slate-500 disabled:cursor-not-allowed disabled:opacity-40"
+                disabled={busy || !selectable}
+                onClick={() => onToggle(candidate.candidate_id)}
+                aria-label={checked ? "取消选择候选来源" : "选择候选来源"}
+              >
+                {checked ? <CheckSquare className="size-4" /> : <Square className="size-4" />}
+              </button>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge className={sourceDiscoveryCandidateStatusBadgeClass(candidate.status)}>{sourceDiscoveryCandidateStatusLabel(candidate.status)}</Badge>
+                  <Badge className="bg-slate-100 text-slate-600">{sourceTierLabel(candidate.source_tier_hint)}</Badge>
+                  <Badge className="bg-slate-100 text-slate-600">{licenseStatusLabel(candidate.license_status_hint)}</Badge>
+                  <span className="text-xs text-slate-400">评分 {candidate.score}</span>
+                </div>
+                <h3 className="mt-2 truncate text-sm font-semibold text-slate-900">{candidate.title}</h3>
+                <a className="mt-1 flex items-center gap-1 truncate text-xs text-indigo-600 underline" href={candidate.url} target="_blank" rel="noreferrer">
+                  <Globe2 className="size-3.5 shrink-0" />
+                  {candidate.url}
+                </a>
+                {candidate.site_name && <p className="mt-1 text-xs text-slate-500">{candidate.site_name}</p>}
+                {(candidate.summary || candidate.snippet) && <p className="mt-2 line-clamp-2 text-xs leading-5 text-slate-600">{candidate.summary || candidate.snippet}</p>}
+                {candidate.import_error && <p className="mt-2 text-xs leading-5 text-red-600">{translateApiErrorMessage(candidate.import_error)}</p>}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function selectableCandidates(candidates: SourceDiscoveryCandidate[]): SourceDiscoveryCandidate[] {
+  return candidates.filter(isSelectable);
+}
+
+function isSelectable(candidate: SourceDiscoveryCandidate): boolean {
+  return candidate.status === "candidate" || candidate.status === "failed";
+}
+
+function mergeCandidates(current: SourceDiscoveryCandidate[], incoming: SourceDiscoveryCandidate[]): SourceDiscoveryCandidate[] {
+  const candidateMap = new Map(current.map((candidate) => [candidate.candidate_id, candidate]));
+  for (const candidate of incoming) {
+    candidateMap.set(candidate.candidate_id, candidate);
+  }
+  return Array.from(candidateMap.values()).sort((left, right) => {
+    const timeDiff = Date.parse(right.created_at) - Date.parse(left.created_at);
+    return timeDiff === 0 ? left.rank - right.rank : timeDiff;
+  });
+}
+
+function readString(formData: FormData, key: string): string {
+  const value = formData.get(key);
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function readFreshness(formData: FormData) {
+  const value = readString(formData, "freshness");
+  return value && value !== "noLimit" ? (value as "oneDay" | "oneWeek" | "oneMonth" | "oneYear") : "noLimit";
+}
+
+function readCount(formData: FormData): number {
+  const value = Number(readString(formData, "count"));
+  if (!Number.isFinite(value)) {
+    return 10;
+  }
+  return Math.max(1, Math.min(20, Math.floor(value)));
+}

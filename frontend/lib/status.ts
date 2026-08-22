@@ -10,6 +10,8 @@ import type {
   PlanStatus,
   QualityReviewStatus,
   ReportDraftStatus,
+  SourceDiscoveryCandidateStatus,
+  SourceDiscoveryRunStatus,
   SourceStatus,
   SourceTier,
   SourceType,
@@ -111,6 +113,29 @@ const sourceStatusBadgeClasses: Record<SourceStatus, string> = {
   duplicate: "bg-blue-50 text-blue-700",
   blocked: "bg-red-50 text-red-700",
   failed: "bg-rose-50 text-rose-700"
+};
+
+const sourceDiscoveryRunStatusLabels: Record<SourceDiscoveryRunStatus, string> = {
+  completed: "已完成",
+  failed: "发现失败"
+};
+
+const sourceDiscoveryCandidateStatusLabels: Record<SourceDiscoveryCandidateStatus, string> = {
+  candidate: "候选",
+  imported: "已导入",
+  duplicate: "重复",
+  blocked: "已拦截",
+  failed: "失败",
+  skipped: "已跳过"
+};
+
+const sourceDiscoveryCandidateStatusBadgeClasses: Record<SourceDiscoveryCandidateStatus, string> = {
+  candidate: "bg-indigo-50 text-indigo-700",
+  imported: "bg-emerald-50 text-emerald-700",
+  duplicate: "bg-blue-50 text-blue-700",
+  blocked: "bg-red-50 text-red-700",
+  failed: "bg-rose-50 text-rose-700",
+  skipped: "bg-slate-100 text-slate-500"
 };
 
 const sourceTypeLabels: Record<SourceType, string> = {
@@ -269,6 +294,18 @@ export function sourceStatusLabel(status: SourceStatus): string {
 
 export function sourceStatusBadgeClass(status: SourceStatus): string {
   return sourceStatusBadgeClasses[status];
+}
+
+export function sourceDiscoveryRunStatusLabel(status: SourceDiscoveryRunStatus): string {
+  return sourceDiscoveryRunStatusLabels[status];
+}
+
+export function sourceDiscoveryCandidateStatusLabel(status: SourceDiscoveryCandidateStatus): string {
+  return sourceDiscoveryCandidateStatusLabels[status];
+}
+
+export function sourceDiscoveryCandidateStatusBadgeClass(status: SourceDiscoveryCandidateStatus): string {
+  return sourceDiscoveryCandidateStatusBadgeClasses[status];
 }
 
 export function sourceTypeLabel(type: SourceType): string {

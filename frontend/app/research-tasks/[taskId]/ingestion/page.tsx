@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { EvidenceWorkbench } from "../../../../components/evidence-workbench";
 import { ReportDraftWorkbench } from "../../../../components/report-draft-workbench";
 import { SharedWorkspaceSummary } from "../../../../components/shared-workspace-summary";
-import { SourceIngestionWorkbench } from "../../../../components/source-ingestion-workbench";
+import { SourceWorkspace } from "../../../../components/source-workspace";
 import { TaskStatusCard } from "../../../../components/task-status-card";
 import { Badge } from "../../../../components/ui/badge";
 import {
@@ -14,12 +14,23 @@ import {
   getLatestPlanForTask,
   getResearchTask,
   getSharedWorkspace,
+  getSourceDiscoveryCandidates,
+  getSourceDiscoveryRuns,
   getSourcePolicy,
   getSourcesForTask
 } from "../../../../lib/api-client";
 import { buildPlanConfirmationPath, buildTaskPath } from "../../../../lib/routes";
 import { planStatusBadgeClass, planStatusLabel, workspacePoolStatusLabel } from "../../../../lib/status";
-import type { ResearchEvidence, ResearchPlan, ResearchReportDraft, ResearchSource, SharedWorkspace, SourcePolicyRead } from "../../../../lib/types";
+import type {
+  ResearchEvidence,
+  ResearchPlan,
+  ResearchReportDraft,
+  ResearchSource,
+  SharedWorkspace,
+  SourceDiscoveryCandidate,
+  SourceDiscoveryRun,
+  SourcePolicyRead
+} from "../../../../lib/types";
 
 export default async function ResearchTaskIngestionPage({ params }: { params: Promise<{ taskId: string }> }) {
   const { taskId } = await params;
@@ -29,11 +40,13 @@ export default async function ResearchTaskIngestionPage({ params }: { params: Pr
   const isPlanConfirmed = latestPlan?.status === "confirmed";
   const isWorkspaceReady = workspace?.init_status === "ready";
   const isReadyForIngestion = ["ready_for_ingestion", "ingesting"].includes(task.status) && isPlanConfirmed && isWorkspaceReady;
-  const [sources, policy, evidence, latestDraft] = await Promise.all([
+  const [sources, policy, evidence, latestDraft, discoveryCandidates, discoveryRuns] = await Promise.all([
     loadSources(task.task_id),
     loadSourcePolicy(),
     loadEvidence(task.task_id),
-    loadLatestDraft(task.task_id)
+    loadLatestDraft(task.task_id),
+    loadDiscoveryCandidates(task.task_id),
+    loadDiscoveryRuns(task.task_id)
   ]);
   const canExtractEvidence = isReadyForIngestion && sources.some((source) => source.status === "ready");
   const canGenerateDraft = isReadyForIngestion && evidence.length > 0;
@@ -95,7 +108,14 @@ export default async function ResearchTaskIngestionPage({ params }: { params: Pr
               <Info label="来源池状态" value={workspace?.source_pool_status ?? "empty"} />
             </div>
           </section>
-          <SourceIngestionWorkbench taskId={task.task_id} canIngest={isReadyForIngestion} initialSources={sources} policy={policy} />
+          <SourceWorkspace
+            taskId={task.task_id}
+            canIngest={isReadyForIngestion}
+            initialSources={sources}
+            policy={policy}
+            initialDiscoveryCandidates={discoveryCandidates}
+            initialDiscoveryRuns={discoveryRuns}
+          />
           <EvidenceWorkbench taskId={task.task_id} canExtract={canExtractEvidence} initialEvidence={evidence} sources={sources} />
           <ReportDraftWorkbench taskId={task.task_id} canGenerate={canGenerateDraft} evidenceCount={evidence.length} initialDraft={latestDraft} />
         </div>
@@ -108,6 +128,28 @@ export default async function ResearchTaskIngestionPage({ params }: { params: Pr
 async function loadSources(taskId: string): Promise<ResearchSource[]> {
   try {
     return await getSourcesForTask(taskId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return [];
+    }
+    throw error;
+  }
+}
+
+async function loadDiscoveryCandidates(taskId: string): Promise<SourceDiscoveryCandidate[]> {
+  try {
+    return await getSourceDiscoveryCandidates(taskId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return [];
+    }
+    throw error;
+  }
+}
+
+async function loadDiscoveryRuns(taskId: string): Promise<SourceDiscoveryRun[]> {
+  try {
+    return await getSourceDiscoveryRuns(taskId);
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return [];
