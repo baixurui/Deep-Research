@@ -1,13 +1,14 @@
 # 行业信息助手
 
-本项目是行业信息助手 V1 的前后端骨架，已覆盖研究任务创建、Shared Workspace 初始化、研究计划生成、用户确认与 F3 资料接入的本地联调路径。
+本项目是行业信息助手 V1 的前后端骨架，已覆盖研究任务创建、Shared Workspace 初始化、研究计划生成、用户确认、F3 资料接入与 F4 证据池的本地联调路径。
 
 ## 当前边界
 
 - 当前 `ChiefArchitect` 已从固定占位向百炼真实 LLM 接入推进，六个 Agent 统一走百炼兼容 API。
 - 当前 `TaskRunner` 已有同步边界，默认使用 `TASK_RUNNER=sync`；Celery + Redis 生产队列仍为后续增强。
 - F3 资料接入已支持指定 URL、白名单 URL、批量 URL、授权文件上传、来源合规拦截、来源去重、原始快照、规范化文档和失败来源清单。
-- 暂不实现 F4-F9 的 Evidence 表、完整报告生成、图表生成、质量门禁、人审版本和导出。
+- F4 证据池已支持从规范化文档抽取事实、指标和表格行，写入 Evidence 表，并在资料接入页展示可筛选证据表。
+- 暂不实现 F5-F9 的完整报告生成、图表生成、质量门禁、人审版本和导出。
 
 ## 环境要求
 
@@ -50,6 +51,12 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 - `POST /api/v1/research-tasks/{task_id}/sources/batch`
 - `POST /api/v1/research-tasks/{task_id}/sources/files`
 
+证据池相关接口：
+
+- `GET /api/v1/research-tasks/{task_id}/evidence`
+- `GET /api/v1/research-tasks/{task_id}/sources/{source_id}/evidence`
+- `POST /api/v1/research-tasks/{task_id}/evidence/extract`
+
 ## Celery 队列运行
 
 默认 `TASK_RUNNER=sync`，生成研究计划时同步返回计划。若要启用生产队列模式，将 `backend/.env` 中的 `TASK_RUNNER` 改为 `celery`，并启动 Worker：
@@ -78,7 +85,7 @@ pnpm dev
 
 默认访问地址：`http://127.0.0.1:3000`。
 
-确认研究计划后可访问：`http://127.0.0.1:3000/research-tasks/{task_id}/ingestion`。
+确认研究计划后可访问：`http://127.0.0.1:3000/research-tasks/{task_id}/ingestion`。该页面同时包含资料接入工作台和证据池工作台。
 
 ## 前端测试和构建
 
