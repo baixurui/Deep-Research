@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { SharedWorkspaceSummary } from "../../../components/shared-workspace-summary";
 import { TaskStatusCard } from "../../../components/task-status-card";
 import { ApiError, getLatestPlanForTask, getResearchTask, getSharedWorkspace } from "../../../lib/api-client";
-import { buildTaskIngestionPath } from "../../../lib/routes";
+import { buildTaskDraftPath, buildTaskIngestionPath } from "../../../lib/routes";
 import { isPlanWaitingConfirmation, taskStatusLabel } from "../../../lib/status";
 import type { ResearchPlan, SharedWorkspace } from "../../../lib/types";
 
@@ -52,6 +52,12 @@ export default async function ResearchTaskDetailPage({ params }: { params: Promi
             className="mt-3 inline-flex items-center justify-center rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
           >
             进入资料接入
+          </Link>
+          <Link
+            href={buildTaskDraftPath(task.task_id)}
+            className="ml-2 mt-3 inline-flex items-center justify-center rounded-md border border-emerald-200 bg-white px-4 py-2 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
+          >
+            查看报告初稿
           </Link>
         </div>
       )}

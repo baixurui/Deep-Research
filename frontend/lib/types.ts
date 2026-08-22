@@ -38,6 +38,8 @@ export type EvidenceType = "claim" | "metric" | "table_row" | "quote";
 
 export type EvidenceStatus = "extracted" | "needs_review" | "approved" | "rejected";
 
+export type ReportDraftStatus = "draft" | "ready" | "needs_evidence" | "failed";
+
 export interface ResearchTaskCreateInput {
   industry_name: string;
   region: string;
@@ -202,6 +204,72 @@ export interface EvidenceExtractionResult {
   sources_scanned: number;
   sources_without_text: number;
   evidence: ResearchEvidence[];
+}
+
+export interface DraftClaim {
+  claim_id: string;
+  claim_type: string;
+  claim_text: string;
+  confidence: number;
+  status: string;
+  evidence_ids: string[];
+}
+
+export interface DraftSection {
+  section_id: string;
+  title: string;
+  status: "ready" | "needs_evidence";
+  summary: string;
+  evidence_ids: string[];
+  claims: DraftClaim[];
+  missing_evidence_note: string | null;
+}
+
+export interface DraftChartSuggestion {
+  chart_id: string;
+  artifact_id?: string | null;
+  chart_type: string;
+  title: string;
+  status: string;
+  description: string;
+  evidence_ids: string[];
+  unit: string | null;
+  region: string | null;
+  time_range: string | null;
+}
+
+export interface ResearchReportDraft {
+  draft_id: string;
+  workspace_id: string;
+  task_id: string;
+  version: number;
+  title: string;
+  status: ReportDraftStatus;
+  markdown: string;
+  sections: DraftSection[];
+  evidence_ids: string[];
+  chart_suggestions: DraftChartSuggestion[];
+  coverage: Record<string, unknown>;
+  metadata: Record<string, unknown>;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReportDraftGenerateRequest {
+  force?: boolean;
+  created_by?: string;
+  max_evidence_per_section?: number;
+}
+
+export interface ReportDraftGenerationResult {
+  task_id: string;
+  created: boolean;
+  evidence_count: number;
+  sections_ready_count: number;
+  sections_needing_evidence_count: number;
+  chart_count: number;
+  draft: ResearchReportDraft;
 }
 
 export interface ResearchTaskSummary {
