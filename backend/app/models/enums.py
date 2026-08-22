@@ -95,3 +95,17 @@ class SourceStatus(StrEnum):
     DUPLICATE = "duplicate"
     BLOCKED = "blocked"
     FAILED = "failed"
+
+
+class EvidenceType(StrEnum):
+    CLAIM = "claim"
+    METRIC = "metric"
+    TABLE_ROW = "table_row"
+    QUOTE = "quote"
+
+
+class EvidenceStatus(StrEnum):
+    EXTRACTED = "extracted"
+    NEEDS_REVIEW = "needs_review"
+    APPROVED = "approved"
+    REJECTED = "rejected"

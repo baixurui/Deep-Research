@@ -1,4 +1,5 @@
 from app.schemas.common import SchemaBase
+from app.schemas.evidence import EvidenceExtractRequest, EvidenceExtractionResult, EvidenceRead
 from app.schemas.research_plan import (
     PlanConfirmationRead,
     PlanConfirmationRequest,
@@ -25,6 +26,9 @@ __all__ = [
     "ResearchTaskListItem",
     "ResearchTaskRead",
     "SchemaBase",
+    "EvidenceExtractRequest",
+    "EvidenceExtractionResult",
+    "EvidenceRead",
     "SharedWorkspaceRead",
     "SourceBatchCreate",
     "SourceBatchResult",

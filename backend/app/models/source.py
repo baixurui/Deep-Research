@@ -44,6 +44,7 @@ class Source(Base):
 
     workspace: Mapped["SharedWorkspace"] = relationship(back_populates="sources")
     task: Mapped["ResearchTask"] = relationship(back_populates="sources")
+    evidence_items: Mapped[list["Evidence"]] = relationship(back_populates="source", cascade="all, delete-orphan")
 
     def __init__(self, **kwargs):
         kwargs.setdefault("source_metadata", empty_object())
@@ -55,3 +56,4 @@ class Source(Base):
 
 from app.models.research_task import ResearchTask
 from app.models.shared_workspace import SharedWorkspace
+from app.models.evidence import Evidence

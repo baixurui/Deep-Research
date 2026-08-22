@@ -3,6 +3,8 @@ from app.models.enums import (
     AgentRunStatus,
     AccessMethod,
     ConfirmationAction,
+    EvidenceStatus,
+    EvidenceType,
     LicenseStatus,
     PlanStatus,
     TaskStatus,
@@ -13,6 +15,7 @@ from app.models.enums import (
     WorkspaceInitStatus,
     WorkspacePoolStatus,
 )
+from app.models.evidence import Evidence
 from app.models.operation_log import OperationLog
 from app.models.plan_confirmation import PlanConfirmation
 from app.models.research_plan import ResearchPlan
@@ -26,6 +29,9 @@ __all__ = [
     "AgentRunStatus",
     "AccessMethod",
     "ConfirmationAction",
+    "Evidence",
+    "EvidenceStatus",
+    "EvidenceType",
     "LicenseStatus",
     "OperationLog",
     "PlanConfirmation",
