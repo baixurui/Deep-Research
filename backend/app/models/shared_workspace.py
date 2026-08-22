@@ -42,6 +42,7 @@ class SharedWorkspace(Base):
     sources: Mapped[list["Source"]] = relationship(back_populates="workspace", cascade="all, delete-orphan")
     evidence_items: Mapped[list["Evidence"]] = relationship(back_populates="workspace", cascade="all, delete-orphan")
     report_drafts: Mapped[list["ReportDraft"]] = relationship(back_populates="workspace", cascade="all, delete-orphan")
+    citation_traces: Mapped[list["CitationTrace"]] = relationship(back_populates="workspace", cascade="all, delete-orphan")
     artifacts: Mapped[list["WorkspaceArtifact"]] = relationship(back_populates="workspace", cascade="all, delete-orphan")
 
     def __init__(self, **kwargs):
@@ -60,4 +61,5 @@ from app.models.research_task import ResearchTask
 from app.models.source import Source
 from app.models.evidence import Evidence
 from app.models.report_draft import ReportDraft
+from app.models.citation_trace import CitationTrace
 from app.models.workspace_artifact import WorkspaceArtifact

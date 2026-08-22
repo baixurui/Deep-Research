@@ -1,4 +1,5 @@
-from app.models.enums import EvidenceStatus, EvidenceType, ReportDraftStatus, SourceStatus, TaskStatus
+from app.models.citation_trace import CitationTrace
+from app.models.enums import CitationSupportStatus, EvidenceStatus, EvidenceType, ReportDraftStatus, SourceStatus, TaskStatus
 from app.models.evidence import Evidence
 from app.models.report_draft import ReportDraft
 from app.models.research_task import ResearchTask
@@ -24,3 +25,7 @@ def test_evidence_enums_persist_values_not_names():
 
 def test_report_draft_status_enum_persists_values_not_names():
     assert ReportDraft.__table__.c.status.type.enums == [status.value for status in ReportDraftStatus]
+
+
+def test_citation_support_status_enum_persists_values_not_names():
+    assert CitationTrace.__table__.c.support_status.type.enums == [status.value for status in CitationSupportStatus]

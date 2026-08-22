@@ -40,6 +40,8 @@ export type EvidenceStatus = "extracted" | "needs_review" | "approved" | "reject
 
 export type ReportDraftStatus = "draft" | "ready" | "needs_evidence" | "failed";
 
+export type CitationSupportStatus = "direct_support" | "weak_support" | "missing_evidence" | "source_unavailable";
+
 export interface ResearchTaskCreateInput {
   industry_name: string;
   region: string;
@@ -270,6 +272,58 @@ export interface ReportDraftGenerationResult {
   sections_needing_evidence_count: number;
   chart_count: number;
   draft: ResearchReportDraft;
+}
+
+export interface CitationTrace {
+  citation_id: string;
+  workspace_id: string;
+  task_id: string;
+  draft_id: string;
+  evidence_id: string | null;
+  source_id: string | null;
+  citation_key: string;
+  citation_label: string;
+  section_id: string;
+  section_title: string;
+  claim_id: string;
+  claim_type: string;
+  claim_text: string;
+  claim_status: string;
+  support_status: CitationSupportStatus;
+  support_score: number;
+  support_reason: string;
+  quote_excerpt: string | null;
+  source_location: string | null;
+  source_name: string | null;
+  source_url: string | null;
+  source_snapshot: Record<string, unknown>;
+  evidence_snapshot: Record<string, unknown>;
+  metadata: Record<string, unknown>;
+  sort_order: number;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CitationTraceGenerateRequest {
+  force?: boolean;
+  created_by?: string;
+}
+
+export interface CitationTraceGenerationResult {
+  task_id: string;
+  draft_id: string;
+  created: boolean;
+  citation_count: number;
+  claim_count: number;
+  cited_claim_count: number;
+  direct_support_count: number;
+  weak_support_count: number;
+  missing_evidence_count: number;
+  source_unavailable_count: number;
+  citation_coverage_percent: number;
+  direct_support_percent: number;
+  traces: CitationTrace[];
 }
 
 export interface ResearchTaskSummary {

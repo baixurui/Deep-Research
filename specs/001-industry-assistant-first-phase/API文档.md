@@ -2,7 +2,7 @@
 
 ## 1. 设计原则
 
-本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿增量。不包含 F6 引用溯源、F7 质量门禁、F8 人审修订和 F9 版本导出的接口。
+本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源增量。不包含 F7 质量门禁、F8 人审修订和 F9 版本导出的接口。
 
 API 设计遵循以下原则：
 
@@ -485,7 +485,89 @@ API 设计遵循以下原则：
 
 ---
 
-## 11. 错误码
+## 11. 引用溯源
+
+### 查询指定初稿引用溯源
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/{draft_id}/citations`
+
+按报告内顺序返回指定报告初稿的 CitationTrace 列表。
+
+### 查询最新初稿引用溯源
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/citations/latest`
+
+返回最新报告初稿的引用溯源汇总。若最新初稿尚未生成引用溯源，返回 `404`。
+
+### 生成引用溯源
+
+- **请求方式 (Method):** `POST`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/{draft_id}/citations/trace`
+- **Content-Type:** `application/json`
+
+请求体：
+
+```json
+{
+  "force": false,
+  "created_by": "local-user"
+}
+```
+
+响应核心字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `created` | boolean | 是否创建了新的引用溯源记录；输入未变化且 `force=false` 时复用 |
+| `citation_count` | number | 引用记录数量 |
+| `claim_count` | number | Claim 数量 |
+| `cited_claim_count` | number | 绑定过 Evidence 的 Claim 数量 |
+| `direct_support_count` | number | 直接支撑引用数 |
+| `weak_support_count` | number | 弱证据引用数 |
+| `missing_evidence_count` | number | 无证据 Claim 数 |
+| `source_unavailable_count` | number | 来源不可复查引用数 |
+| `citation_coverage_percent` | number | Claim 引用覆盖率 |
+| `direct_support_percent` | number | Claim 直接支撑率 |
+| `traces` | array | CitationTrace 列表 |
+
+`CitationTrace` 关键字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `citation_id` | uuid | 引用溯源记录 ID |
+| `draft_id` | uuid | 所属报告初稿 ID |
+| `evidence_id` | uuid/null | 关联 Evidence ID |
+| `source_id` | uuid/null | 关联 Source ID |
+| `citation_label` | string | 页面展示引用标签 |
+| `section_title` | string | 所属章节标题 |
+| `claim_id` | string | Claim ID |
+| `claim_text` | string | Claim 文本快照 |
+| `support_status` | string | `direct_support`、`weak_support`、`missing_evidence` 或 `source_unavailable` |
+| `support_score` | number | 支撑分 |
+| `support_reason` | string | 支撑状态解释 |
+| `quote_excerpt` | string/null | 引用片段 |
+| `source_location` | string/null | 原文位置 |
+| `source_name` | string/null | 来源名称 |
+| `source_url` | string/null | 来源 URL |
+| `source_snapshot` | object | 来源历史快照 |
+| `evidence_snapshot` | object | Evidence 历史快照 |
+
+### 引用溯源规则
+
+- 生成前要求任务、报告初稿存在且 Shared Workspace 已就绪。
+- Claim 无 Evidence 时生成 `missing_evidence` 记录。
+- Evidence 缺失或来源不是 `ready` 时生成 `source_unavailable` 记录。
+- Evidence 为 `rejected`、`needs_review`、可信度低于 70，或与 Claim 重合度不足时生成 `weak_support`。
+- 其余引用生成 `direct_support`。
+- 生成成功后写入 `citation_trace_snapshot` artifact，由 `LeadWriter` 负责。
+- 生成成功后写入 `citation_traces_generated` 操作日志。
+- 引用溯源不改变任务主状态，也不提前运行 F7 质量门禁。
+
+---
+
+## 12. 错误码
 
 | 错误码 | 场景 | 处理建议 |
 |---|---|---|
@@ -499,10 +581,11 @@ API 设计遵循以下原则：
 | `EVIDENCE_EXTRACTION_FAILED` | 证据抽取失败 | 检查来源解析结果后重试 |
 | `DRAFT_EVIDENCE_EMPTY` | 证据池为空，无法生成报告初稿 | 先接入资料并抽取证据 |
 | `DRAFT_NOT_FOUND` | 报告初稿不存在 | 先生成初稿或检查 `draft_id` |
+| `CITATION_TRACE_NOT_FOUND` | 引用溯源不存在 | 先生成引用溯源或检查 `draft_id` |
 
 ---
 
-## 12. 状态流转约束
+## 13. 状态流转约束
 
 ```text
 created → planning → waiting_confirmation → ready_for_ingestion → ingesting
@@ -515,4 +598,4 @@ created → planning → waiting_confirmation → ready_for_ingestion → ingest
 - `blocked_by_missing_input`
 - `cancelled`
 
-计划确认后允许进入资料接入；来源接入成功后任务进入 `ingesting`。证据抽取和报告初稿生成不单独推进任务状态，但会更新 Shared Workspace 的证据池、草稿池和图表池状态。
+计划确认后允许进入资料接入；来源接入成功后任务进入 `ingesting`。证据抽取、报告初稿生成和引用溯源不单独推进任务状态，但会更新 Shared Workspace 产物、操作日志和相关池状态。

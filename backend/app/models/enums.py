@@ -116,3 +116,10 @@ class ReportDraftStatus(StrEnum):
     READY = "ready"
     NEEDS_EVIDENCE = "needs_evidence"
     FAILED = "failed"
+
+
+class CitationSupportStatus(StrEnum):
+    DIRECT_SUPPORT = "direct_support"
+    WEAK_SUPPORT = "weak_support"
+    MISSING_EVIDENCE = "missing_evidence"
+    SOURCE_UNAVAILABLE = "source_unavailable"

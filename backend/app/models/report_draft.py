@@ -41,6 +41,7 @@ class ReportDraft(Base):
 
     workspace: Mapped["SharedWorkspace"] = relationship(back_populates="report_drafts")
     task: Mapped["ResearchTask"] = relationship(back_populates="report_drafts")
+    citation_traces: Mapped[list["CitationTrace"]] = relationship(back_populates="draft", cascade="all, delete-orphan")
 
     def __init__(self, **kwargs):
         kwargs.setdefault("version", 1)
@@ -56,3 +57,4 @@ class ReportDraft(Base):
 
 from app.models.research_task import ResearchTask
 from app.models.shared_workspace import SharedWorkspace
+from app.models.citation_trace import CitationTrace

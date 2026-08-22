@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildCitationTraceUrl,
+  buildCitationsForDraftUrl,
   buildDraftForTaskUrl,
   buildDraftGenerateUrl,
   buildDraftsForTaskUrl,
@@ -8,6 +10,7 @@ import {
   buildEvidenceForSourceUrl,
   buildEvidenceForTaskUrl,
   buildLatestDraftForTaskUrl,
+  buildLatestCitationsForTaskUrl,
   buildLatestPlanForTaskUrl,
   buildPlanUrl,
   buildSourcesForTaskUrl,
@@ -46,6 +49,12 @@ describe("api-client URL builders", () => {
     expect(buildDraftForTaskUrl("task_001", "draft_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001");
     expect(buildDraftGenerateUrl("task_001")).toBe("/api/v1/research-tasks/task_001/drafts/generate");
   });
+
+  it("builds citation trace URLs for a report draft", () => {
+    expect(buildCitationsForDraftUrl("task_001", "draft_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/citations");
+    expect(buildCitationTraceUrl("task_001", "draft_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/citations/trace");
+    expect(buildLatestCitationsForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/citations/latest");
+  });
 });
 
 describe("translateApiErrorMessage", () => {
@@ -55,6 +64,7 @@ describe("translateApiErrorMessage", () => {
     expect(translateApiErrorMessage("Shared workspace not found", 404)).toBe("未找到共享工作区。");
     expect(translateApiErrorMessage("Evidence extraction failed", 500)).toBe("证据抽取失败，请稍后重试。");
     expect(translateApiErrorMessage("Report draft generation failed", 500)).toBe("报告初稿生成失败，请稍后重试。");
+    expect(translateApiErrorMessage("Citation trace generation failed", 500)).toBe("引用溯源生成失败，请稍后重试。");
   });
 
   it("translates browser and unknown English errors without leaking raw messages", () => {

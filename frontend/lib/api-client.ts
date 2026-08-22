@@ -1,4 +1,7 @@
 import type {
+  CitationTrace,
+  CitationTraceGenerateRequest,
+  CitationTraceGenerationResult,
   ConfirmationAction,
   EvidenceExtractRequest,
   EvidenceExtractionResult,
@@ -74,6 +77,7 @@ const backendErrorTranslations: Record<string, string> = {
   "Research plan not found": "未找到研究计划。",
   "Evidence extraction failed": "证据抽取失败，请稍后重试。",
   "Report draft generation failed": "报告初稿生成失败，请稍后重试。",
+  "Citation trace generation failed": "引用溯源生成失败，请稍后重试。",
   "Shared workspace not found": "未找到共享工作区。",
   "Shared Workspace is not initialized": "共享工作区尚未初始化，请返回任务详情检查工作区状态。",
   "Shared Workspace is not ready": "共享工作区尚未就绪，请稍后重试或返回任务详情检查工作区状态。",
@@ -316,6 +320,18 @@ export function buildDraftGenerateUrl(taskId: string): string {
   return `${buildDraftsForTaskUrl(taskId)}/generate`;
 }
 
+export function buildCitationsForDraftUrl(taskId: string, draftId: string): string {
+  return `${buildDraftForTaskUrl(taskId, draftId)}/citations`;
+}
+
+export function buildCitationTraceUrl(taskId: string, draftId: string): string {
+  return `${buildCitationsForDraftUrl(taskId, draftId)}/trace`;
+}
+
+export function buildLatestCitationsForTaskUrl(taskId: string): string {
+  return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/citations/latest`;
+}
+
 export function createResearchTask(payload: ResearchTaskCreateInput): Promise<ResearchTask> {
   return requestJson<ResearchTask>(buildTasksUrl(), {
     method: "POST",
@@ -364,6 +380,14 @@ export function getLatestDraftForTask(taskId: string): Promise<ResearchReportDra
 
 export function getDraftForTask(taskId: string, draftId: string): Promise<ResearchReportDraft> {
   return requestJson<ResearchReportDraft>(buildDraftForTaskUrl(taskId, draftId));
+}
+
+export function getCitationsForDraft(taskId: string, draftId: string): Promise<CitationTrace[]> {
+  return requestJson<CitationTrace[]>(buildCitationsForDraftUrl(taskId, draftId));
+}
+
+export function getLatestCitationsForTask(taskId: string): Promise<CitationTraceGenerationResult> {
+  return requestJson<CitationTraceGenerationResult>(buildLatestCitationsForTaskUrl(taskId));
 }
 
 export function generateResearchPlan(taskId: string): Promise<ResearchPlan | QueuedPlanJob> {
@@ -429,6 +453,20 @@ export function generateReportDraft(taskId: string, payload: ReportDraftGenerate
       force: payload.force ?? false,
       created_by: payload.created_by ?? "local-user",
       max_evidence_per_section: payload.max_evidence_per_section ?? 5
+    })
+  });
+}
+
+export function traceDraftCitations(
+  taskId: string,
+  draftId: string,
+  payload: CitationTraceGenerateRequest = {}
+): Promise<CitationTraceGenerationResult> {
+  return requestJson<CitationTraceGenerationResult>(buildCitationTraceUrl(taskId, draftId), {
+    method: "POST",
+    body: JSON.stringify({
+      force: payload.force ?? false,
+      created_by: payload.created_by ?? "local-user"
     })
   });
 }

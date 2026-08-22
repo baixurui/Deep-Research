@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  citationSupportStatusBadgeClass,
+  citationSupportStatusLabel,
   evidenceStatusBadgeClass,
   evidenceStatusLabel,
   evidenceTypeLabel,
@@ -53,5 +55,11 @@ describe("taskStatusLabel", () => {
     expect(reportDraftStatusLabel("needs_evidence")).toBe("待补证");
     expect(reportDraftStatusLabel("ready")).toBe("可审阅");
     expect(reportDraftStatusBadgeClass("failed")).toContain("red");
+  });
+
+  it("returns citation support labels and badge classes", () => {
+    expect(citationSupportStatusLabel("direct_support")).toBe("直接支撑");
+    expect(citationSupportStatusLabel("missing_evidence")).toBe("无证据");
+    expect(citationSupportStatusBadgeClass("source_unavailable")).toContain("rose");
   });
 });
