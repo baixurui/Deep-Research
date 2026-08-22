@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { confirmResearchPlan } from "../lib/api-client";
+import { confirmResearchPlan, translateApiErrorMessage } from "../lib/api-client";
 import { buildTaskIngestionPath, buildTaskPath } from "../lib/routes";
 import { isPlanWaitingConfirmation, planStatusLabel } from "../lib/status";
 import type { ConfirmationAction, PlanStatus } from "../lib/types";
@@ -53,7 +53,7 @@ export function PlanConfirmationActions({ planId, taskId, planStatus }: PlanConf
       router.push(buildTaskIngestionPath(result.task_id || taskId));
       router.refresh();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "操作失败，请稍后重试。");
+      setErrorMessage(error instanceof Error ? translateApiErrorMessage(error.message) : "操作失败，请稍后重试。");
     } finally {
       setPendingAction(null);
     }

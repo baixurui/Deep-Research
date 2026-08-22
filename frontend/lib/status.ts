@@ -1,10 +1,11 @@
-import type { PlanStatus, TaskStatus, WorkspaceInitStatus, WorkspacePoolStatus } from "./types";
+import type { LicenseStatus, PlanStatus, SourceStatus, SourceTier, SourceType, TaskStatus, WorkspaceInitStatus, WorkspacePoolStatus } from "./types";
 
 const taskStatusLabels: Record<TaskStatus, string> = {
   created: "已创建",
   planning: "规划中",
   waiting_confirmation: "等待确认",
   ready_for_ingestion: "可进入资料接入",
+  ingesting: "资料接入中",
   workspace_init_failed: "工作区初始化失败",
   needs_human_clarification: "需要人工澄清",
   blocked_by_missing_input: "缺少输入",
@@ -12,10 +13,11 @@ const taskStatusLabels: Record<TaskStatus, string> = {
 };
 
 const taskStatusDescriptions: Record<TaskStatus, string> = {
-  created: "等待 Shared Workspace 初始化。",
+  created: "等待共享工作区初始化。",
   planning: "ChiefArchitect 正在生成研究计划。",
   waiting_confirmation: "研究计划已生成，请确认后进入下一阶段。",
   ready_for_ingestion: "计划已确认，可进入资料接入阶段。",
+  ingesting: "来源池已有资料，正在形成规范化文档。",
   workspace_init_failed: "工作区初始化失败，需要检查后端日志。",
   needs_human_clarification: "系统需要更多输入才能继续。",
   blocked_by_missing_input: "缺少必要资料，流程暂时阻塞。",
@@ -27,6 +29,7 @@ const taskStatusBadgeClasses: Record<TaskStatus, string> = {
   planning: "bg-indigo-50 text-indigo-700",
   waiting_confirmation: "bg-amber-50 text-amber-700",
   ready_for_ingestion: "bg-emerald-50 text-emerald-700",
+  ingesting: "bg-cyan-50 text-cyan-700",
   workspace_init_failed: "bg-red-50 text-red-700",
   needs_human_clarification: "bg-blue-50 text-blue-700",
   blocked_by_missing_input: "bg-orange-50 text-orange-700",
@@ -74,6 +77,47 @@ const workspacePoolBadgeClasses: Record<WorkspacePoolStatus, string> = {
   blocked: "bg-red-50 text-red-700"
 };
 
+const sourceStatusLabels: Record<SourceStatus, string> = {
+  pending: "待处理",
+  processing: "处理中",
+  ready: "可用",
+  duplicate: "重复",
+  blocked: "已拦截",
+  failed: "失败"
+};
+
+const sourceStatusBadgeClasses: Record<SourceStatus, string> = {
+  pending: "bg-slate-100 text-slate-600",
+  processing: "bg-cyan-50 text-cyan-700",
+  ready: "bg-emerald-50 text-emerald-700",
+  duplicate: "bg-blue-50 text-blue-700",
+  blocked: "bg-red-50 text-red-700",
+  failed: "bg-rose-50 text-rose-700"
+};
+
+const sourceTypeLabels: Record<SourceType, string> = {
+  url: "指定 URL",
+  whitelist: "白名单来源",
+  file: "上传文件",
+  official_api: "官方 API",
+  authorized_database: "授权数据库"
+};
+
+const sourceTierLabels: Record<SourceTier, string> = {
+  tier_1: "Tier 1",
+  tier_2: "Tier 2",
+  tier_3: "Tier 3",
+  tier_4: "Tier 4"
+};
+
+const licenseStatusLabels: Record<LicenseStatus, string> = {
+  public: "公开",
+  authorized: "已授权",
+  user_uploaded: "用户上传",
+  unknown: "未知",
+  restricted: "受限"
+};
+
 export function taskStatusLabel(status: TaskStatus): string {
   return taskStatusLabels[status];
 }
@@ -108,4 +152,24 @@ export function workspacePoolStatusLabel(status: WorkspacePoolStatus): string {
 
 export function workspacePoolStatusBadgeClass(status: WorkspacePoolStatus): string {
   return workspacePoolBadgeClasses[status];
+}
+
+export function sourceStatusLabel(status: SourceStatus): string {
+  return sourceStatusLabels[status];
+}
+
+export function sourceStatusBadgeClass(status: SourceStatus): string {
+  return sourceStatusBadgeClasses[status];
+}
+
+export function sourceTypeLabel(type: SourceType): string {
+  return sourceTypeLabels[type];
+}
+
+export function sourceTierLabel(tier: SourceTier): string {
+  return sourceTierLabels[tier];
+}
+
+export function licenseStatusLabel(status: LicenseStatus): string {
+  return licenseStatusLabels[status];
 }

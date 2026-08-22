@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isPlanWaitingConfirmation, taskStatusLabel, workspaceInitStatusLabel, workspacePoolStatusLabel } from "../../lib/status";
+import { isPlanWaitingConfirmation, sourceStatusLabel, taskStatusLabel, workspaceInitStatusLabel, workspacePoolStatusLabel } from "../../lib/status";
 
 describe("taskStatusLabel", () => {
   it("returns the Chinese label for waiting_confirmation", () => {
@@ -9,6 +9,10 @@ describe("taskStatusLabel", () => {
 
   it("returns the Chinese label for ready_for_ingestion", () => {
     expect(taskStatusLabel("ready_for_ingestion")).toBe("可进入资料接入");
+  });
+
+  it("returns the Chinese label for ingesting", () => {
+    expect(taskStatusLabel("ingesting")).toBe("资料接入中");
   });
 
   it("returns workspace initialization labels", () => {
@@ -22,5 +26,9 @@ describe("taskStatusLabel", () => {
   it("identifies only waiting plans as needing confirmation", () => {
     expect(isPlanWaitingConfirmation("waiting_confirmation")).toBe(true);
     expect(isPlanWaitingConfirmation("confirmed")).toBe(false);
+  });
+
+  it("returns source status labels", () => {
+    expect(sourceStatusLabel("blocked")).toBe("已拦截");
   });
 });

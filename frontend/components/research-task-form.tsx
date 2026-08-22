@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 
-import { createResearchTask, generateResearchPlan, isGeneratedResearchPlan } from "../lib/api-client";
+import { createResearchTask, generateResearchPlan, isGeneratedResearchPlan, translateApiErrorMessage } from "../lib/api-client";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
@@ -84,7 +84,7 @@ export function ResearchTaskForm() {
       router.push(taskPath);
       router.refresh();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "提交失败，请稍后重试。");
+      setErrorMessage(error instanceof Error ? translateApiErrorMessage(error.message) : "提交失败，请稍后重试。");
       setSubmitState("idle");
     }
   }

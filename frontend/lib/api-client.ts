@@ -3,9 +3,15 @@ import type {
   PlanConfirmation,
   QueuedPlanJob,
   ResearchPlan,
+  ResearchSource,
   ResearchTask,
   ResearchTaskCreateInput,
-  SharedWorkspace
+  ResearchTaskSummary,
+  SharedWorkspace,
+  SourceBatchResult,
+  SourceIngestionResult,
+  SourcePolicyRead,
+  SourceUrlCreateInput
 } from "./types";
 
 const API_PREFIX = "/api/v1";
@@ -27,7 +33,7 @@ async function requestJson<TResponse>(path: string, init?: RequestInit): Promise
   const headers = new Headers(init?.headers);
   headers.set("Accept", "application/json");
 
-  if (init?.body && !headers.has("Content-Type")) {
+  if (init?.body && !isFormDataBody(init.body) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -47,17 +53,201 @@ async function requestJson<TResponse>(path: string, init?: RequestInit): Promise
 async function readErrorMessage(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as { detail?: unknown };
-    if (typeof body.detail === "string") {
-      return body.detail;
-    }
-    if (Array.isArray(body.detail)) {
-      return body.detail.map((item) => JSON.stringify(item)).join("；");
+    if (body.detail !== undefined) {
+      return translateApiErrorMessage(body.detail, response.status);
     }
   } catch {
     // Fall through to the generic status message.
   }
 
   return `请求失败（${response.status}）`;
+}
+
+const backendErrorTranslations: Record<string, string> = {
+  "Research task not found": "未找到研究任务。",
+  "Research plan not found": "未找到研究计划。",
+  "Shared workspace not found": "未找到共享工作区。",
+  "Shared Workspace is not initialized": "共享工作区尚未初始化，请返回任务详情检查工作区状态。",
+  "Shared Workspace is not ready": "共享工作区尚未就绪，请稍后重试或返回任务详情检查工作区状态。",
+  "Shared workspace is not initialized": "共享工作区尚未初始化，请返回任务详情检查工作区状态。",
+  "Shared workspace is not ready": "共享工作区尚未就绪，请稍后重试或返回任务详情检查工作区状态。",
+  "BAILIAN_API_KEY is required": "缺少百炼 API Key，请检查后端环境变量。",
+  "BAILIAN_BASE_URL is required": "缺少百炼服务地址，请检查后端环境变量。",
+  "Bailian request failed": "百炼模型请求失败，请稍后重试。",
+  "Bailian response content must be valid JSON": "百炼模型返回内容不是有效 JSON，请稍后重试。",
+  "Bailian response JSON must be an object": "百炼模型返回 JSON 格式不符合要求，请稍后重试。",
+  "Failed to fetch": "网络请求失败，请检查后端服务是否可用。",
+  "NetworkError when attempting to fetch resource.": "网络请求失败，请检查后端服务是否可用。",
+  "Load failed": "网络请求失败，请检查后端服务是否可用。",
+  "Internal Server Error": "服务器内部错误，请稍后重试。",
+  "Not Found": "未找到请求的资源。",
+  "Method Not Allowed": "请求方法不被允许。",
+  Unauthorized: "未授权，请重新登录或检查访问权限。",
+  Forbidden: "没有权限执行该操作。"
+};
+
+const fieldLabels: Record<string, string> = {
+  action: "操作",
+  authorization_confirmed: "授权确认",
+  batch_urls: "URL 列表",
+  comment: "说明",
+  confirmed_by: "确认人",
+  created_by: "创建人",
+  description: "备注",
+  exclusion_scope: "排除范围",
+  file: "文件",
+  industry_name: "研究行业",
+  license_status: "授权状态",
+  published_at: "发布日期",
+  publisher: "发布机构",
+  region: "研究地区",
+  research_goal: "研究目的",
+  source_name: "来源名称",
+  source_type: "来源类型",
+  source_url: "URL",
+  target_audience: "目标读者",
+  tier: "来源层级",
+  time_range: "时间范围"
+};
+
+export function translateApiErrorMessage(detail: unknown, status?: number): string {
+  if (typeof detail === "string") {
+    return translateErrorString(detail, status);
+  }
+
+  if (Array.isArray(detail)) {
+    const messages = detail.map((item) => translateValidationDetail(item, status)).filter(Boolean);
+    return messages.length > 0 ? messages.join("；") : defaultErrorMessage(status);
+  }
+
+  if (isRecord(detail)) {
+    const message = readStringField(detail, "msg") ?? readStringField(detail, "message") ?? readStringField(detail, "detail");
+    return message ? translateErrorString(message, status) : defaultErrorMessage(status);
+  }
+
+  return defaultErrorMessage(status);
+}
+
+function translateValidationDetail(detail: unknown, status?: number): string {
+  if (!isRecord(detail)) {
+    return translateApiErrorMessage(detail, status);
+  }
+
+  const fieldName = getValidationFieldName(detail.loc);
+  const rawMessage = readStringField(detail, "msg") ?? "";
+  const type = readStringField(detail, "type") ?? undefined;
+  const translatedMessage = translateValidationMessage(rawMessage, type, status);
+  return fieldName ? `${fieldName}：${translatedMessage}` : translatedMessage;
+}
+
+function translateValidationMessage(message: string, type?: string, status?: number): string {
+  const normalizedMessage = message.trim();
+  if (type === "missing" || normalizedMessage.toLowerCase() === "field required") {
+    return "必填项缺失";
+  }
+  if (normalizedMessage.startsWith("Value error, ")) {
+    return translateErrorString(normalizedMessage.replace("Value error, ", ""), status);
+  }
+  if (normalizedMessage.includes("valid URL")) {
+    return "请输入有效 URL";
+  }
+  if (normalizedMessage.includes("valid UUID")) {
+    return "请输入有效 ID";
+  }
+  if (normalizedMessage.includes("at least 1 character")) {
+    return "不能为空";
+  }
+  if (normalizedMessage.includes("at most")) {
+    const length = normalizedMessage.match(/at most (\d+)/)?.[1];
+    return length ? `长度不能超过 ${length} 个字符` : "长度超过限制";
+  }
+  if (normalizedMessage.includes("Input should be")) {
+    return "取值不在允许范围内";
+  }
+  return translateErrorString(normalizedMessage, status);
+}
+
+function translateErrorString(message: string, status?: number): string {
+  const trimmedMessage = stripErrorPrefix(message.trim());
+  if (!trimmedMessage) {
+    return defaultErrorMessage(status);
+  }
+  if (backendErrorTranslations[trimmedMessage]) {
+    return backendErrorTranslations[trimmedMessage];
+  }
+  if (trimmedMessage.startsWith("Unknown agent_id")) {
+    return "未知 Agent，请检查任务配置。";
+  }
+  if (trimmedMessage.startsWith("Failed to enqueue task")) {
+    return "任务入队失败，请稍后重试。";
+  }
+  if (trimmedMessage.startsWith("来源请求失败：")) {
+    return "来源请求失败，请检查 URL 是否可访问或稍后重试。";
+  }
+  if (containsChinese(trimmedMessage)) {
+    return trimmedMessage;
+  }
+  return defaultErrorMessage(status);
+}
+
+function stripErrorPrefix(message: string): string {
+  return message.replace(/^(ApiError|Error|TypeError):\s+/, "");
+}
+
+function getValidationFieldName(loc: unknown): string | null {
+  if (!Array.isArray(loc)) {
+    return null;
+  }
+  const field = loc.filter((item) => !["body", "query", "path", "form", "formData"].includes(String(item))).at(-1);
+  if (field === undefined) {
+    return null;
+  }
+  const fieldKey = String(field);
+  return fieldLabels[fieldKey] ?? fieldKey;
+}
+
+function defaultErrorMessage(status?: number): string {
+  if (status === 400) {
+    return "请求参数不合法，请检查后重试。";
+  }
+  if (status === 401) {
+    return "未授权，请重新登录或检查访问权限。";
+  }
+  if (status === 403) {
+    return "没有权限执行该操作。";
+  }
+  if (status === 404) {
+    return "未找到请求的资源。";
+  }
+  if (status === 409) {
+    return "当前状态不允许执行该操作，请刷新页面后重试。";
+  }
+  if (status === 413) {
+    return "上传内容超过大小限制。";
+  }
+  if (status === 415) {
+    return "不支持的文件类型。";
+  }
+  if (status === 422) {
+    return "提交内容校验失败，请检查表单。";
+  }
+  if (status && status >= 500) {
+    return "服务器内部错误，请稍后重试。";
+  }
+  return status ? `请求失败（${status}）` : "请求失败，请稍后重试。";
+}
+
+function readStringField(record: Record<string, unknown>, key: string): string | null {
+  const value = record[key];
+  return typeof value === "string" ? value : null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function containsChinese(value: string): boolean {
+  return /[\u4e00-\u9fff]/.test(value);
 }
 
 export class ApiError extends Error {
@@ -71,6 +261,10 @@ export function buildTaskUrl(taskId: string): string {
   return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}`;
 }
 
+export function buildTasksUrl(): string {
+  return `${API_PREFIX}/research-tasks`;
+}
+
 export function buildPlanUrl(planId: string): string {
   return `${API_PREFIX}/research-plans/${encodePathSegment(planId)}`;
 }
@@ -79,11 +273,19 @@ export function buildLatestPlanForTaskUrl(taskId: string): string {
   return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/plans/latest`;
 }
 
+export function buildSourcesForTaskUrl(taskId: string): string {
+  return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/sources`;
+}
+
 export function createResearchTask(payload: ResearchTaskCreateInput): Promise<ResearchTask> {
-  return requestJson<ResearchTask>(`${API_PREFIX}/research-tasks`, {
+  return requestJson<ResearchTask>(buildTasksUrl(), {
     method: "POST",
     body: JSON.stringify(payload)
   });
+}
+
+export function getResearchTasks(): Promise<ResearchTaskSummary[]> {
+  return requestJson<ResearchTaskSummary[]>(buildTasksUrl());
 }
 
 export function getResearchTask(taskId: string): Promise<ResearchTask> {
@@ -92,6 +294,14 @@ export function getResearchTask(taskId: string): Promise<ResearchTask> {
 
 export function getSharedWorkspace(workspaceId: string): Promise<SharedWorkspace> {
   return requestJson<SharedWorkspace>(`${API_PREFIX}/shared-workspaces/${encodePathSegment(workspaceId)}`);
+}
+
+export function getSourcePolicy(): Promise<SourcePolicyRead> {
+  return requestJson<SourcePolicyRead>(`${API_PREFIX}/source-policies`);
+}
+
+export function getSourcesForTask(taskId: string): Promise<ResearchSource[]> {
+  return requestJson<ResearchSource[]>(buildSourcesForTaskUrl(taskId));
 }
 
 export function generateResearchPlan(taskId: string): Promise<ResearchPlan | QueuedPlanJob> {
@@ -118,6 +328,27 @@ export function confirmResearchPlan(
   });
 }
 
+export function ingestSourceUrl(taskId: string, payload: SourceUrlCreateInput): Promise<SourceIngestionResult> {
+  return requestJson<SourceIngestionResult>(`${buildSourcesForTaskUrl(taskId)}/url`, {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
+
+export function ingestSourceBatch(taskId: string, sources: SourceUrlCreateInput[]): Promise<SourceBatchResult> {
+  return requestJson<SourceBatchResult>(`${buildSourcesForTaskUrl(taskId)}/batch`, {
+    method: "POST",
+    body: JSON.stringify({ sources })
+  });
+}
+
+export function uploadSourceFile(taskId: string, formData: FormData): Promise<SourceIngestionResult> {
+  return requestJson<SourceIngestionResult>(`${buildSourcesForTaskUrl(taskId)}/files`, {
+    method: "POST",
+    body: formData
+  });
+}
+
 export function terminateResearchTask(taskId: string, reason: string): Promise<{ task_id: string; status: string; message: string }> {
   return requestJson(`${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/terminate`, {
     method: "POST",
@@ -127,4 +358,8 @@ export function terminateResearchTask(taskId: string, reason: string): Promise<{
 
 export function isGeneratedResearchPlan(response: ResearchPlan | QueuedPlanJob): response is ResearchPlan {
   return "plan_id" in response;
+}
+
+function isFormDataBody(body: BodyInit): boolean {
+  return typeof FormData !== "undefined" && body instanceof FormData;
 }

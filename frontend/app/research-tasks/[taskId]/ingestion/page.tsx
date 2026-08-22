@@ -2,19 +2,23 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { SharedWorkspaceSummary } from "../../../../components/shared-workspace-summary";
+import { SourceIngestionWorkbench } from "../../../../components/source-ingestion-workbench";
 import { TaskStatusCard } from "../../../../components/task-status-card";
 import { Badge } from "../../../../components/ui/badge";
-import { ApiError, getLatestPlanForTask, getResearchTask, getSharedWorkspace } from "../../../../lib/api-client";
+import { ApiError, getLatestPlanForTask, getResearchTask, getSharedWorkspace, getSourcePolicy, getSourcesForTask } from "../../../../lib/api-client";
 import { buildPlanConfirmationPath, buildTaskPath } from "../../../../lib/routes";
-import { planStatusBadgeClass, planStatusLabel } from "../../../../lib/status";
-import type { ResearchPlan, SharedWorkspace } from "../../../../lib/types";
+import { planStatusBadgeClass, planStatusLabel, workspacePoolStatusLabel } from "../../../../lib/status";
+import type { ResearchPlan, ResearchSource, SharedWorkspace, SourcePolicyRead } from "../../../../lib/types";
 
 export default async function ResearchTaskIngestionPage({ params }: { params: Promise<{ taskId: string }> }) {
   const { taskId } = await params;
   const task = await loadTask(taskId);
   const workspace = task.workspace_id ? await loadWorkspace(task.workspace_id) : null;
   const latestPlan = await loadLatestPlan(task.task_id);
-  const isReadyForIngestion = task.status === "ready_for_ingestion" && latestPlan?.status === "confirmed";
+  const isPlanConfirmed = latestPlan?.status === "confirmed";
+  const isWorkspaceReady = workspace?.init_status === "ready";
+  const isReadyForIngestion = ["ready_for_ingestion", "ingesting"].includes(task.status) && isPlanConfirmed && isWorkspaceReady;
+  const [sources, policy] = await Promise.all([loadSources(task.task_id), loadSourcePolicy()]);
 
   return (
     <main className="mx-auto w-full max-w-7xl px-6 py-8">
@@ -32,7 +36,7 @@ export default async function ResearchTaskIngestionPage({ params }: { params: Pr
         </Link>
       </header>
 
-      {!isReadyForIngestion ? (
+      {!isPlanConfirmed ? (
         <section className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4">
           <p className="text-sm font-semibold text-amber-800">研究计划尚未确认</p>
           <p className="mt-1 text-xs text-amber-700">资料接入需要在计划确认后进行。</p>
@@ -42,10 +46,17 @@ export default async function ResearchTaskIngestionPage({ params }: { params: Pr
             </Link>
           )}
         </section>
+      ) : !isWorkspaceReady ? (
+        <section className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4">
+          <p className="text-sm font-semibold text-amber-800">共享工作区尚未就绪</p>
+          <p className="mt-1 text-xs text-amber-700">资料接入需要等待任务工作区初始化完成后进行，请稍后刷新或返回任务详情检查状态。</p>
+        </section>
       ) : (
         <section className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-4">
-          <p className="text-sm font-semibold text-emerald-800">研究计划已确认，资料接入已就绪</p>
-          <p className="mt-1 text-xs text-emerald-700">当前来源池为空，可在下一步接入指定 URL、白名单来源或授权文件。</p>
+          <p className="text-sm font-semibold text-emerald-800">研究计划已确认，资料接入可执行</p>
+          <p className="mt-1 text-xs text-emerald-700">
+            来源池当前为 {workspacePoolStatusLabel(workspace?.source_pool_status ?? "empty")}，已登记 {sources.length} 条来源。
+          </p>
         </section>
       )}
 
@@ -66,11 +77,27 @@ export default async function ResearchTaskIngestionPage({ params }: { params: Pr
               <Info label="来源池状态" value={workspace?.source_pool_status ?? "empty"} />
             </div>
           </section>
+          <SourceIngestionWorkbench taskId={task.task_id} canIngest={isReadyForIngestion} initialSources={sources} policy={policy} />
         </div>
         <SharedWorkspaceSummary workspaceId={task.workspace_id ?? "未初始化"} workspace={workspace} />
       </section>
     </main>
   );
+}
+
+async function loadSources(taskId: string): Promise<ResearchSource[]> {
+  try {
+    return await getSourcesForTask(taskId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return [];
+    }
+    throw error;
+  }
+}
+
+async function loadSourcePolicy(): Promise<SourcePolicyRead> {
+  return getSourcePolicy();
 }
 
 async function loadTask(taskId: string) {
