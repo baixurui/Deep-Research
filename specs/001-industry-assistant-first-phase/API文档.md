@@ -2,7 +2,7 @@
 
 ## 1. 设计原则
 
-本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁和 `F8` 人审修订增量。不包含 F9 版本导出的接口。
+本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订和 `F9` 版本导出增量。
 
 API 设计遵循以下原则：
 
@@ -728,7 +728,87 @@ API 设计遵循以下原则：
 
 ---
 
-## 14. 错误码
+## 14. 版本导出
+
+### 查询指定草稿版本导出记录
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/{draft_id}/exports`
+
+按创建时间倒序返回指定报告草稿的 ExportRecord 列表。
+
+### 查询任务最新版本导出
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/exports/latest`
+
+返回当前任务最近一次版本导出结果。若尚未创建导出包，返回 `404`。
+
+### 创建版本导出包
+
+- **请求方式 (Method):** `POST`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/{draft_id}/exports`
+- **Content-Type:** `application/json`
+
+请求体：
+
+```json
+{
+  "created_by": "local-user",
+  "export_format": "markdown_zip",
+  "require_quality_passed": true,
+  "include_citations": true,
+  "include_quality_review": true,
+  "include_human_review": true,
+  "include_evidence": true,
+  "include_sources": true
+}
+```
+
+响应核心字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `created` | boolean | 是否创建了新的导出记录 |
+| `export` | object | ExportRecord 主体 |
+
+`ExportRecord` 关键字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `export_id` | uuid | 版本导出记录 ID |
+| `draft_id` | uuid | 被导出的报告草稿 ID |
+| `quality_review_id` | uuid/null | 绑定的最新质量门禁记录 |
+| `human_review_id` | uuid/null | 绑定的人审修订记录 |
+| `status` | string | `ready` 或 `failed` |
+| `export_format` | string | 当前为 `markdown_zip` |
+| `package_path` | string/null | 后端本地 ZIP 文件路径 |
+| `package_size_bytes` | number | ZIP 文件大小 |
+| `package_checksum` | string/null | ZIP 文件 SHA256 |
+| `manifest` | object | 导出清单和追溯摘要 |
+| `included_artifacts` | array | ZIP 内文件清单 |
+| `download_url` | string/null | 下载接口路径 |
+
+### 下载版本导出包
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/exports/{export_id}/download`
+
+返回 `application/zip` 文件。若导出记录或 ZIP 文件不存在，返回 `404`。
+
+### 版本导出规则
+
+- 创建导出前要求任务、报告草稿存在且 Shared Workspace 已就绪。
+- 默认 `require_quality_passed=true`，正式导出必须绑定当前草稿最新且状态为 `passed` 的质量门禁记录。
+- 允许 `require_quality_passed=false` 创建非正式草稿包，但 manifest 会标记 `formal_export=false`。
+- ZIP 固定包含 `report.md`、`manifest.json`、`draft.json` 和 `task.json`。
+- 勾选对应选项后，ZIP 还会包含 `citations.json`、`quality-review.json`、`human-review.json`、`evidence.json` 和 `sources.json`。
+- 创建成功后写入 `version_export_package` artifact 和 `version_export_created` 操作日志。
+- ZIP 文件写入后端 `storage/exports/{task_id}/report-v{version}-{export_id}.zip`，该目录不进入 Git。
+
+---
+
+## 15. 错误码
 
 | 错误码 | 场景 | 处理建议 |
 |---|---|---|
@@ -747,10 +827,12 @@ API 设计遵循以下原则：
 | `QUALITY_REVIEW_INPUT_MISSING` | 未生成引用溯源且不允许自动补全 | 先生成引用溯源或开启 `auto_trace` |
 | `HUMAN_REVIEW_NOT_FOUND` | 人审修订记录不存在 | 先提交人审修订或检查 `draft_id` |
 | `HUMAN_REVIEW_SECTION_NOT_FOUND` | 修订章节不存在 | 检查 `section_id` |
+| `EXPORT_NOT_FOUND` | 版本导出记录不存在 | 先创建导出包或检查 `export_id` |
+| `EXPORT_QUALITY_GATE_REQUIRED` | 正式导出前缺少通过的质量门禁 | 先运行质量门禁并处理阻断项 |
 
 ---
 
-## 15. 状态流转约束
+## 16. 状态流转约束
 
 ```text
 created → planning → waiting_confirmation → ready_for_ingestion → ingesting
@@ -763,4 +845,4 @@ created → planning → waiting_confirmation → ready_for_ingestion → ingest
 - `blocked_by_missing_input`
 - `cancelled`
 
-计划确认后允许进入资料接入；来源接入成功后任务进入 `ingesting`。证据抽取、报告初稿生成、引用溯源、质量门禁和人审修订不单独推进任务状态，但会更新 Shared Workspace 产物、操作日志和相关池状态。
+计划确认后允许进入资料接入；来源接入成功后任务进入 `ingesting`。证据抽取、报告初稿生成、引用溯源、质量门禁、人审修订和版本导出不单独推进任务状态，但会更新 Shared Workspace 产物、操作日志和相关产物记录。
