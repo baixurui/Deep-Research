@@ -209,7 +209,7 @@ function EvidenceTable({
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[980px] border-collapse text-left text-sm">
-        <thead className="bg-white text-xs uppercase tracking-wider text-slate-400">
+        <thead className="bg-white text-xs uppercase text-slate-400">
           <tr>
             <th className="px-5 py-3 font-semibold">证据</th>
             <th className="px-4 py-3 font-semibold">主题</th>
@@ -285,7 +285,7 @@ function Stat({
   return (
     <div className="rounded-xl border border-slate-200 bg-white px-5 py-4">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">{label}</p>
+        <p className="text-xs font-semibold uppercase text-slate-400">{label}</p>
         <span className={colorClass}>{icon}</span>
       </div>
       <p className={`mt-2 text-2xl font-semibold ${colorClass}`}>

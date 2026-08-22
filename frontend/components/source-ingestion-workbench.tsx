@@ -369,7 +369,7 @@ function SourceTable({ sources }: { sources: ResearchSource[] }) {
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] border-collapse text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-400">
+            <thead className="bg-slate-50 text-xs uppercase text-slate-400">
               <tr>
                 <th className="px-5 py-3 font-semibold">来源</th>
                 <th className="px-4 py-3 font-semibold">类型</th>
@@ -432,7 +432,7 @@ function PolicyPanel({ policy }: { policy: SourcePolicyRead }) {
         <InfoLine label="受限关键词" value={policy.blocked_url_keywords.slice(0, 6).join(" / ")} />
       </div>
       <div className="mt-5 space-y-2">
-        <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">白名单</p>
+        <p className="text-xs font-semibold uppercase text-slate-400">白名单</p>
         {policy.whitelist_sources.slice(0, 6).map((item) => (
           <div key={item.key} className="flex items-center justify-between gap-3 text-xs">
             <span className="text-slate-600">{item.name}</span>
@@ -477,7 +477,7 @@ function Stat({ label, value, tone = "slate" }: { label: string; value: number; 
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white px-5 py-4">
-      <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">{label}</p>
+      <p className="text-xs font-semibold uppercase text-slate-400">{label}</p>
       <p className={`mt-2 text-2xl font-semibold ${colorClass}`}>{value}</p>
     </div>
   );

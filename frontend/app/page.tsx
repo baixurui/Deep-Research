@@ -14,7 +14,7 @@ export default function HomePage() {
       <section className="space-y-4">
         <Badge>{taskStatusLabel("waiting_confirmation")}</Badge>
         <div className="space-y-3">
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-950">行业信息助手前端骨架</h1>
+          <h1 className="text-3xl font-semibold text-slate-950">行业信息助手前端骨架</h1>
           <p className="max-w-2xl text-base text-slate-600">
             Next.js App Router、React、TypeScript、Tailwind CSS 与 shadcn/ui 风格组件已就绪，供后续业务页面迁移使用。
           </p>

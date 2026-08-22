@@ -43,6 +43,15 @@ class ReportDraft(Base):
     task: Mapped["ResearchTask"] = relationship(back_populates="report_drafts")
     citation_traces: Mapped[list["CitationTrace"]] = relationship(back_populates="draft", cascade="all, delete-orphan")
     review_records: Mapped[list["ReviewRecord"]] = relationship(back_populates="draft", cascade="all, delete-orphan")
+    source_human_reviews: Mapped[list["HumanReview"]] = relationship(
+        back_populates="source_draft",
+        cascade="all, delete-orphan",
+        foreign_keys="HumanReview.source_draft_id",
+    )
+    result_human_reviews: Mapped[list["HumanReview"]] = relationship(
+        back_populates="result_draft",
+        foreign_keys="HumanReview.result_draft_id",
+    )
 
     def __init__(self, **kwargs):
         kwargs.setdefault("version", 1)
@@ -60,3 +69,4 @@ from app.models.research_task import ResearchTask
 from app.models.shared_workspace import SharedWorkspace
 from app.models.citation_trace import CitationTrace
 from app.models.review_record import ReviewRecord
+from app.models.human_review import HumanReview

@@ -2,6 +2,8 @@ import type {
   CitationSupportStatus,
   EvidenceStatus,
   EvidenceType,
+  HumanReviewRevisionMode,
+  HumanReviewStatus,
   LicenseStatus,
   PlanStatus,
   QualityReviewStatus,
@@ -193,6 +195,22 @@ const qualityReviewStatusBadgeClasses: Record<QualityReviewStatus, string> = {
   blocked: "bg-red-50 text-red-700"
 };
 
+const humanReviewStatusLabels: Record<HumanReviewStatus, string> = {
+  applied: "已应用",
+  rejected: "已驳回"
+};
+
+const humanReviewStatusBadgeClasses: Record<HumanReviewStatus, string> = {
+  applied: "bg-emerald-50 text-emerald-700",
+  rejected: "bg-slate-100 text-slate-500"
+};
+
+const humanReviewRevisionModeLabels: Record<HumanReviewRevisionMode, string> = {
+  section_rerun: "章节重跑",
+  manual_edit: "人工改写",
+  mixed: "混合修订"
+};
+
 export function taskStatusLabel(status: TaskStatus): string {
   return taskStatusLabels[status];
 }
@@ -283,4 +301,16 @@ export function qualityReviewStatusLabel(status: QualityReviewStatus): string {
 
 export function qualityReviewStatusBadgeClass(status: QualityReviewStatus): string {
   return qualityReviewStatusBadgeClasses[status];
+}
+
+export function humanReviewStatusLabel(status: HumanReviewStatus): string {
+  return humanReviewStatusLabels[status];
+}
+
+export function humanReviewStatusBadgeClass(status: HumanReviewStatus): string {
+  return humanReviewStatusBadgeClasses[status];
+}
+
+export function humanReviewRevisionModeLabel(mode: HumanReviewRevisionMode): string {
+  return humanReviewRevisionModeLabels[mode];
 }

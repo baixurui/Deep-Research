@@ -43,7 +43,7 @@ export default async function ResearchTaskIngestionPage({ params }: { params: Pr
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
           <p className="text-xs font-mono text-slate-400">任务管理 / {task.task_id} / 资料接入</p>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-950">资料接入准备</h1>
+          <h1 className="text-3xl font-semibold text-slate-950">资料接入准备</h1>
           <p className="max-w-2xl text-sm text-slate-500">{task.industry_name}</p>
         </div>
         <Link

@@ -40,7 +40,7 @@ export function SharedWorkspaceSummary({ workspaceId, workspace }: SharedWorkspa
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-5 py-4">
         <div>
-          <p className="text-xs font-mono uppercase tracking-wider text-slate-400">Shared Workspace</p>
+          <p className="text-xs font-mono uppercase text-slate-400">Shared Workspace</p>
           <p className="mt-1 text-sm font-semibold text-slate-800">{workspaceId}</p>
         </div>
         {workspace && <Badge className="bg-indigo-50 text-indigo-700">{workspaceInitStatusLabel(workspace.init_status)}</Badge>}

@@ -15,7 +15,7 @@ export default async function ResearchPlanConfirmPage({ params }: { params: Prom
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
           <p className="text-xs font-mono text-slate-400">任务管理 / {plan.task_id} / 研究计划确认</p>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-950">研究计划确认</h1>
+          <h1 className="text-3xl font-semibold text-slate-950">研究计划确认</h1>
           <p className="text-sm text-slate-500">
             由 <span className="font-mono text-indigo-600">ChiefArchitect</span> 生成
             {plan.created_at ? ` / ${formatDateTime(plan.created_at)}` : ""}

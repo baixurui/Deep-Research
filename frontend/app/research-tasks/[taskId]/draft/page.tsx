@@ -2,21 +2,33 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { CitationTraceWorkbench } from "../../../../components/citation-trace-workbench";
+import { HumanReviewWorkbench } from "../../../../components/human-review-workbench";
 import { QualityReviewWorkbench } from "../../../../components/quality-review-workbench";
 import { ReportDraftWorkbench } from "../../../../components/report-draft-workbench";
 import { SharedWorkspaceSummary } from "../../../../components/shared-workspace-summary";
 import {
   ApiError,
   getEvidenceForTask,
+  getHumanReviewsForDraft,
   getLatestCitationsForTask,
   getLatestDraftForTask,
+  getLatestHumanReviewForTask,
   getLatestPlanForTask,
   getLatestQualityReviewForTask,
   getResearchTask,
   getSharedWorkspace
 } from "../../../../lib/api-client";
 import { buildTaskIngestionPath, buildTaskPath } from "../../../../lib/routes";
-import type { CitationTraceGenerationResult, QualityReviewRunResult, ResearchEvidence, ResearchPlan, ResearchReportDraft, SharedWorkspace } from "../../../../lib/types";
+import type {
+  CitationTraceGenerationResult,
+  HumanReviewApplyResult,
+  HumanReviewRevision,
+  QualityReviewRunResult,
+  ResearchEvidence,
+  ResearchPlan,
+  ResearchReportDraft,
+  SharedWorkspace
+} from "../../../../lib/types";
 
 export default async function ResearchTaskDraftPage({ params }: { params: Promise<{ taskId: string }> }) {
   const { taskId } = await params;
@@ -32,13 +44,17 @@ export default async function ResearchTaskDraftPage({ params }: { params: Promis
   const canGenerate = latestPlan?.status === "confirmed" && workspace?.init_status === "ready" && evidence.length > 0;
   const canTrace = workspace?.init_status === "ready" && latestDraft !== null;
   const canReview = canTrace;
+  const [humanReviewResult, humanReviewHistory] = await Promise.all([
+    loadLatestHumanReviewResult(task.task_id),
+    latestDraft ? loadHumanReviews(task.task_id, latestDraft.draft_id) : Promise.resolve([])
+  ]);
 
   return (
     <main className="mx-auto w-full max-w-7xl px-6 py-8">
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
           <p className="text-xs font-mono text-slate-400">任务管理 / {task.task_id} / 报告初稿</p>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-950">报告初稿</h1>
+          <h1 className="text-3xl font-semibold text-slate-950">报告初稿</h1>
           <p className="max-w-2xl text-sm text-slate-500">{task.industry_name}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -68,6 +84,14 @@ export default async function ResearchTaskDraftPage({ params }: { params: Promis
           />
           <CitationTraceWorkbench taskId={task.task_id} draft={latestDraft} initialResult={citationResult} canTrace={canTrace} />
           <QualityReviewWorkbench taskId={task.task_id} draft={latestDraft} initialResult={qualityReviewResult} canReview={canReview} />
+          <HumanReviewWorkbench
+            taskId={task.task_id}
+            draft={latestDraft}
+            qualityReviewResult={qualityReviewResult}
+            initialResult={humanReviewResult}
+            initialHistory={humanReviewHistory}
+            canApply={canReview}
+          />
         </div>
         <SharedWorkspaceSummary workspaceId={task.workspace_id ?? "未初始化"} workspace={workspace} />
       </section>
@@ -147,6 +171,28 @@ async function loadLatestQualityReviewResult(taskId: string): Promise<QualityRev
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return null;
+    }
+    throw error;
+  }
+}
+
+async function loadLatestHumanReviewResult(taskId: string): Promise<HumanReviewApplyResult | null> {
+  try {
+    return await getLatestHumanReviewForTask(taskId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function loadHumanReviews(taskId: string, draftId: string): Promise<HumanReviewRevision[]> {
+  try {
+    return await getHumanReviewsForDraft(taskId, draftId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return [];
     }
     throw error;
   }

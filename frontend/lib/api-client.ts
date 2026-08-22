@@ -5,6 +5,9 @@ import type {
   ConfirmationAction,
   EvidenceExtractRequest,
   EvidenceExtractionResult,
+  HumanReviewApplyRequest,
+  HumanReviewApplyResult,
+  HumanReviewRevision,
   PlanConfirmation,
   QueuedPlanJob,
   QualityReview,
@@ -83,6 +86,8 @@ const backendErrorTranslations: Record<string, string> = {
   "Citation trace generation failed": "引用溯源生成失败，请稍后重试。",
   "Quality review failed": "质量门禁运行失败，请稍后重试。",
   "Quality review generation failed": "质量门禁运行失败，请稍后重试。",
+  "Human review failed": "人审修订失败，请稍后重试。",
+  "Human review generation failed": "人审修订失败，请稍后重试。",
   "Shared workspace not found": "未找到共享工作区。",
   "Shared Workspace is not initialized": "共享工作区尚未初始化，请返回任务详情检查工作区状态。",
   "Shared Workspace is not ready": "共享工作区尚未就绪，请稍后重试或返回任务详情检查工作区状态。",
@@ -127,7 +132,15 @@ const fieldLabels: Record<string, string> = {
   target_audience: "目标读者",
   tier: "来源层级",
   time_range: "时间范围",
-  max_evidence_per_section: "每章证据上限"
+  max_evidence_per_section: "每章证据上限",
+  reviewer_id: "审阅人",
+  revision_mode: "修订方式",
+  section_id: "章节",
+  instruction: "修订意见",
+  quality_review_id: "质量门禁记录",
+  replacement_summary: "替换摘要",
+  replacement_claims: "替换 Claim",
+  clear_missing_evidence_note: "清除待补证标记"
 };
 
 export function translateApiErrorMessage(detail: unknown, status?: number): string {
@@ -349,6 +362,18 @@ export function buildLatestQualityReviewForTaskUrl(taskId: string): string {
   return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/quality-reviews/latest`;
 }
 
+export function buildHumanReviewsForDraftUrl(taskId: string, draftId: string): string {
+  return `${buildDraftForTaskUrl(taskId, draftId)}/human-reviews`;
+}
+
+export function buildHumanReviewApplyUrl(taskId: string, draftId: string): string {
+  return `${buildHumanReviewsForDraftUrl(taskId, draftId)}/apply`;
+}
+
+export function buildLatestHumanReviewForTaskUrl(taskId: string): string {
+  return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/human-reviews/latest`;
+}
+
 export function createResearchTask(payload: ResearchTaskCreateInput): Promise<ResearchTask> {
   return requestJson<ResearchTask>(buildTasksUrl(), {
     method: "POST",
@@ -413,6 +438,14 @@ export function getQualityReviewsForDraft(taskId: string, draftId: string): Prom
 
 export function getLatestQualityReviewForTask(taskId: string): Promise<QualityReviewRunResult> {
   return requestJson<QualityReviewRunResult>(buildLatestQualityReviewForTaskUrl(taskId));
+}
+
+export function getHumanReviewsForDraft(taskId: string, draftId: string): Promise<HumanReviewRevision[]> {
+  return requestJson<HumanReviewRevision[]>(buildHumanReviewsForDraftUrl(taskId, draftId));
+}
+
+export function getLatestHumanReviewForTask(taskId: string): Promise<HumanReviewApplyResult> {
+  return requestJson<HumanReviewApplyResult>(buildLatestHumanReviewForTaskUrl(taskId));
 }
 
 export function generateResearchPlan(taskId: string): Promise<ResearchPlan | QueuedPlanJob> {
@@ -509,6 +542,23 @@ export function runQualityReview(taskId: string, draftId: string, payload: Quali
       min_quality_score: payload.min_quality_score ?? 75,
       allow_missing_evidence: payload.allow_missing_evidence ?? false,
       allow_source_unavailable: payload.allow_source_unavailable ?? false
+    })
+  });
+}
+
+export function applyHumanReview(taskId: string, draftId: string, payload: HumanReviewApplyRequest): Promise<HumanReviewApplyResult> {
+  return requestJson<HumanReviewApplyResult>(buildHumanReviewApplyUrl(taskId, draftId), {
+    method: "POST",
+    body: JSON.stringify({
+      reviewer_id: payload.reviewer_id ?? "local-user",
+      revision_mode: payload.revision_mode ?? "section_rerun",
+      section_id: payload.section_id ?? null,
+      instruction: payload.instruction,
+      quality_review_id: payload.quality_review_id ?? null,
+      replacement_summary: payload.replacement_summary ?? null,
+      replacement_claims: payload.replacement_claims ?? null,
+      clear_missing_evidence_note: payload.clear_missing_evidence_note ?? true,
+      created_by: payload.created_by ?? "local-user"
     })
   });
 }

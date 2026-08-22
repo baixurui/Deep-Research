@@ -20,7 +20,7 @@ export default async function ResearchTaskDetailPage({ params }: { params: Promi
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
           <p className="text-xs font-mono text-slate-400">任务管理 / {task.task_id}</p>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-950">{task.industry_name}</h1>
+          <h1 className="text-3xl font-semibold text-slate-950">{task.industry_name}</h1>
         </div>
         {latestPlan ? (
           <Link

@@ -3,9 +3,10 @@ from __future__ import annotations
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.db.base import Base
-from app.models.evidence import Evidence
-from app.models.citation_trace import CitationTrace
 from app.models.agent_run import AgentRun
+from app.models.citation_trace import CitationTrace
+from app.models.evidence import Evidence
+from app.models.human_review import HumanReview
 from app.models.operation_log import OperationLog
 from app.models.plan_confirmation import PlanConfirmation
 from app.models.report_draft import ReportDraft
@@ -187,6 +188,23 @@ def test_key_foreign_key_relationships_are_declared() -> None:
         required_actions=[],
         created_by="critic-1",
     )
+    human_review = HumanReview(
+        workspace=workspace,
+        task=task,
+        source_draft=draft,
+        result_draft=draft,
+        quality_review=review,
+        status="applied",
+        revision_mode="section_rerun",
+        reviewer_id="reviewer-1",
+        section_id="summary",
+        instruction="删除无证据断言。",
+        original_section_snapshot={"section_id": "summary"},
+        revised_section_snapshot={"section_id": "summary", "claims": []},
+        required_actions_snapshot=[{"action_id": "A1"}],
+        change_summary="已完成人审修订。",
+        created_by="reviewer-1",
+    )
     log = OperationLog(task=task, actor_id="user-1", action="create", target_type="task")
 
     assert confirmation.task is task
@@ -209,6 +227,11 @@ def test_key_foreign_key_relationships_are_declared() -> None:
     assert review.task is task
     assert review.workspace is workspace
     assert review.draft is draft
+    assert human_review.task is task
+    assert human_review.workspace is workspace
+    assert human_review.source_draft is draft
+    assert human_review.result_draft is draft
+    assert human_review.quality_review is review
     assert log.task is task
 
 
@@ -221,6 +244,7 @@ def test_all_required_tables_use_postgresql_jsonb_for_structured_fields() -> Non
         "report_drafts": {"sections", "evidence_ids", "chart_suggestions", "coverage", "metadata"},
         "citation_traces": {"source_snapshot", "evidence_snapshot", "metadata"},
         "review_records": {"thresholds", "checks", "findings", "section_reviews", "required_actions", "metadata"},
+        "human_review_records": {"original_section_snapshot", "revised_section_snapshot", "required_actions_snapshot", "metadata"},
         "agent_runs": {"input_summary", "output_summary"},
         "workspace_artifacts": {"metadata"},
         "operation_logs": {"details"},
@@ -243,6 +267,7 @@ def test_all_domain_tables_are_present() -> None:
         "report_drafts",
         "citation_traces",
         "review_records",
+        "human_review_records",
         "agent_runs",
         "workspace_artifacts",
         "operation_logs",

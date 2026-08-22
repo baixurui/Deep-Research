@@ -6,6 +6,9 @@ import {
   evidenceStatusBadgeClass,
   evidenceStatusLabel,
   evidenceTypeLabel,
+  humanReviewRevisionModeLabel,
+  humanReviewStatusBadgeClass,
+  humanReviewStatusLabel,
   isPlanWaitingConfirmation,
   qualityReviewStatusBadgeClass,
   qualityReviewStatusLabel,
@@ -70,5 +73,13 @@ describe("taskStatusLabel", () => {
     expect(qualityReviewStatusLabel("needs_revision")).toBe("需修订");
     expect(qualityReviewStatusLabel("blocked")).toBe("已阻断");
     expect(qualityReviewStatusBadgeClass("blocked")).toContain("red");
+  });
+
+  it("returns human review labels and badge classes", () => {
+    expect(humanReviewStatusLabel("applied")).toBe("已应用");
+    expect(humanReviewStatusBadgeClass("applied")).toContain("emerald");
+    expect(humanReviewRevisionModeLabel("section_rerun")).toBe("章节重跑");
+    expect(humanReviewRevisionModeLabel("manual_edit")).toBe("人工改写");
+    expect(humanReviewRevisionModeLabel("mixed")).toBe("混合修订");
   });
 });

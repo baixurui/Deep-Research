@@ -129,3 +129,14 @@ class QualityReviewStatus(StrEnum):
     PASSED = "passed"
     NEEDS_REVISION = "needs_revision"
     BLOCKED = "blocked"
+
+
+class HumanReviewStatus(StrEnum):
+    APPLIED = "applied"
+    REJECTED = "rejected"
+
+
+class HumanReviewRevisionMode(StrEnum):
+    SECTION_RERUN = "section_rerun"
+    MANUAL_EDIT = "manual_edit"
+    MIXED = "mixed"

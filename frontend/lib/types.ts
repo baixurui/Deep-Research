@@ -44,6 +44,10 @@ export type CitationSupportStatus = "direct_support" | "weak_support" | "missing
 
 export type QualityReviewStatus = "passed" | "needs_revision" | "blocked";
 
+export type HumanReviewStatus = "applied" | "rejected";
+
+export type HumanReviewRevisionMode = "section_rerun" | "manual_edit" | "mixed";
+
 export interface ResearchTaskCreateInput {
   industry_name: string;
   region: string;
@@ -421,6 +425,50 @@ export interface QualityReviewRunResult {
   draft_id: string;
   created: boolean;
   review: QualityReview;
+}
+
+export interface HumanReviewRevision {
+  revision_id: string;
+  workspace_id: string;
+  task_id: string;
+  source_draft_id: string;
+  result_draft_id: string | null;
+  quality_review_id: string | null;
+  status: HumanReviewStatus;
+  revision_mode: HumanReviewRevisionMode;
+  reviewer_id: string;
+  section_id: string;
+  instruction: string;
+  original_section_snapshot: Record<string, unknown>;
+  revised_section_snapshot: Record<string, unknown>;
+  required_actions_snapshot: QualityReviewAction[];
+  markdown_patch: string | null;
+  change_summary: string;
+  metadata: Record<string, unknown>;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HumanReviewApplyRequest {
+  reviewer_id?: string;
+  revision_mode?: HumanReviewRevisionMode;
+  section_id?: string | null;
+  instruction: string;
+  quality_review_id?: string | null;
+  replacement_summary?: string | null;
+  replacement_claims?: DraftClaim[] | null;
+  clear_missing_evidence_note?: boolean;
+  created_by?: string;
+}
+
+export interface HumanReviewApplyResult {
+  task_id: string;
+  source_draft_id: string;
+  result_draft_id: string;
+  created: boolean;
+  revision: HumanReviewRevision;
+  draft: ResearchReportDraft;
 }
 
 export interface ResearchTaskSummary {
