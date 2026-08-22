@@ -140,3 +140,12 @@ class HumanReviewRevisionMode(StrEnum):
     SECTION_RERUN = "section_rerun"
     MANUAL_EDIT = "manual_edit"
     MIXED = "mixed"
+
+
+class ExportFormat(StrEnum):
+    MARKDOWN_ZIP = "markdown_zip"
+
+
+class ExportStatus(StrEnum):
+    READY = "ready"
+    FAILED = "failed"

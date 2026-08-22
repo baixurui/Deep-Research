@@ -6,6 +6,9 @@ import {
   evidenceStatusBadgeClass,
   evidenceStatusLabel,
   evidenceTypeLabel,
+  exportFormatLabel,
+  exportStatusBadgeClass,
+  exportStatusLabel,
   humanReviewRevisionModeLabel,
   humanReviewStatusBadgeClass,
   humanReviewStatusLabel,
@@ -81,5 +84,12 @@ describe("taskStatusLabel", () => {
     expect(humanReviewRevisionModeLabel("section_rerun")).toBe("章节重跑");
     expect(humanReviewRevisionModeLabel("manual_edit")).toBe("人工改写");
     expect(humanReviewRevisionModeLabel("mixed")).toBe("混合修订");
+  });
+
+  it("returns report export labels and badge classes", () => {
+    expect(exportStatusLabel("ready")).toBe("可下载");
+    expect(exportStatusLabel("failed")).toBe("导出失败");
+    expect(exportStatusBadgeClass("ready")).toContain("emerald");
+    expect(exportFormatLabel("markdown_zip")).toBe("Markdown ZIP");
   });
 });

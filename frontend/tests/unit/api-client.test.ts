@@ -9,10 +9,13 @@ import {
   buildEvidenceExtractUrl,
   buildEvidenceForSourceUrl,
   buildEvidenceForTaskUrl,
+  buildExportDownloadUrl,
+  buildExportsForDraftUrl,
   buildHumanReviewApplyUrl,
   buildHumanReviewsForDraftUrl,
   buildLatestDraftForTaskUrl,
   buildLatestCitationsForTaskUrl,
+  buildLatestExportForTaskUrl,
   buildLatestHumanReviewForTaskUrl,
   buildLatestQualityReviewForTaskUrl,
   buildLatestPlanForTaskUrl,
@@ -73,6 +76,12 @@ describe("api-client URL builders", () => {
     expect(buildHumanReviewApplyUrl("task_001", "draft_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/human-reviews/apply");
     expect(buildLatestHumanReviewForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/human-reviews/latest");
   });
+
+  it("builds report export URLs for a report draft", () => {
+    expect(buildExportsForDraftUrl("task_001", "draft_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/exports");
+    expect(buildLatestExportForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/exports/latest");
+    expect(buildExportDownloadUrl("task_001", "export_001")).toBe("/api/v1/research-tasks/task_001/exports/export_001/download");
+  });
 });
 
 describe("translateApiErrorMessage", () => {
@@ -85,6 +94,8 @@ describe("translateApiErrorMessage", () => {
     expect(translateApiErrorMessage("Citation trace generation failed", 500)).toBe("引用溯源生成失败，请稍后重试。");
     expect(translateApiErrorMessage("Quality review failed", 500)).toBe("质量门禁运行失败，请稍后重试。");
     expect(translateApiErrorMessage("Human review failed", 500)).toBe("人审修订失败，请稍后重试。");
+    expect(translateApiErrorMessage("Report export failed", 500)).toBe("版本导出失败，请稍后重试。");
+    expect(translateApiErrorMessage("Report export not found", 404)).toBe("未找到版本导出记录。");
   });
 
   it("translates browser and unknown English errors without leaking raw messages", () => {

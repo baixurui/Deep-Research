@@ -6,6 +6,8 @@ from app.models.enums import (
     ConfirmationAction,
     EvidenceStatus,
     EvidenceType,
+    ExportFormat,
+    ExportStatus,
     HumanReviewRevisionMode,
     HumanReviewStatus,
     LicenseStatus,
@@ -22,6 +24,7 @@ from app.models.enums import (
 )
 from app.models.citation_trace import CitationTrace
 from app.models.evidence import Evidence
+from app.models.export_record import ExportRecord
 from app.models.human_review import HumanReview
 from app.models.operation_log import OperationLog
 from app.models.plan_confirmation import PlanConfirmation
@@ -43,6 +46,9 @@ __all__ = [
     "Evidence",
     "EvidenceStatus",
     "EvidenceType",
+    "ExportFormat",
+    "ExportRecord",
+    "ExportStatus",
     "HumanReview",
     "HumanReviewRevisionMode",
     "HumanReviewStatus",

@@ -52,6 +52,7 @@ class ReportDraft(Base):
         back_populates="result_draft",
         foreign_keys="HumanReview.result_draft_id",
     )
+    export_records: Mapped[list["ExportRecord"]] = relationship(back_populates="draft", cascade="all, delete-orphan")
 
     def __init__(self, **kwargs):
         kwargs.setdefault("version", 1)
@@ -70,3 +71,4 @@ from app.models.shared_workspace import SharedWorkspace
 from app.models.citation_trace import CitationTrace
 from app.models.review_record import ReviewRecord
 from app.models.human_review import HumanReview
+from app.models.export_record import ExportRecord

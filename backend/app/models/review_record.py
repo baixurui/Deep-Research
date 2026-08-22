@@ -51,6 +51,7 @@ class ReviewRecord(Base):
     task: Mapped["ResearchTask"] = relationship(back_populates="review_records")
     draft: Mapped["ReportDraft"] = relationship(back_populates="review_records")
     human_reviews: Mapped[list["HumanReview"]] = relationship(back_populates="quality_review")
+    export_records: Mapped[list["ExportRecord"]] = relationship(back_populates="quality_review")
 
     def __init__(self, **kwargs):
         kwargs.setdefault("status", QualityReviewStatus.NEEDS_REVISION)
@@ -69,3 +70,4 @@ from app.models.report_draft import ReportDraft
 from app.models.research_task import ResearchTask
 from app.models.shared_workspace import SharedWorkspace
 from app.models.human_review import HumanReview
+from app.models.export_record import ExportRecord

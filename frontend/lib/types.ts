@@ -48,6 +48,10 @@ export type HumanReviewStatus = "applied" | "rejected";
 
 export type HumanReviewRevisionMode = "section_rerun" | "manual_edit" | "mixed";
 
+export type ExportFormat = "markdown_zip";
+
+export type ExportStatus = "ready" | "failed";
+
 export interface ResearchTaskCreateInput {
   industry_name: string;
   region: string;
@@ -469,6 +473,45 @@ export interface HumanReviewApplyResult {
   created: boolean;
   revision: HumanReviewRevision;
   draft: ResearchReportDraft;
+}
+
+export interface ReportExport {
+  export_id: string;
+  workspace_id: string;
+  task_id: string;
+  draft_id: string;
+  quality_review_id: string | null;
+  human_review_id: string | null;
+  status: ExportStatus;
+  export_format: ExportFormat;
+  package_path: string | null;
+  package_size_bytes: number;
+  package_checksum: string | null;
+  manifest: Record<string, unknown>;
+  included_artifacts: Array<Record<string, unknown>>;
+  metadata: Record<string, unknown>;
+  download_url: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReportExportCreateRequest {
+  created_by?: string;
+  export_format?: ExportFormat;
+  require_quality_passed?: boolean;
+  include_citations?: boolean;
+  include_quality_review?: boolean;
+  include_human_review?: boolean;
+  include_evidence?: boolean;
+  include_sources?: boolean;
+}
+
+export interface ReportExportCreateResult {
+  task_id: string;
+  draft_id: string;
+  created: boolean;
+  export: ReportExport;
 }
 
 export interface ResearchTaskSummary {

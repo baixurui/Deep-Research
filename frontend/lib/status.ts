@@ -2,6 +2,8 @@ import type {
   CitationSupportStatus,
   EvidenceStatus,
   EvidenceType,
+  ExportFormat,
+  ExportStatus,
   HumanReviewRevisionMode,
   HumanReviewStatus,
   LicenseStatus,
@@ -211,6 +213,20 @@ const humanReviewRevisionModeLabels: Record<HumanReviewRevisionMode, string> = {
   mixed: "混合修订"
 };
 
+const exportStatusLabels: Record<ExportStatus, string> = {
+  ready: "可下载",
+  failed: "导出失败"
+};
+
+const exportStatusBadgeClasses: Record<ExportStatus, string> = {
+  ready: "bg-emerald-50 text-emerald-700",
+  failed: "bg-red-50 text-red-700"
+};
+
+const exportFormatLabels: Record<ExportFormat, string> = {
+  markdown_zip: "Markdown ZIP"
+};
+
 export function taskStatusLabel(status: TaskStatus): string {
   return taskStatusLabels[status];
 }
@@ -313,4 +329,16 @@ export function humanReviewStatusBadgeClass(status: HumanReviewStatus): string {
 
 export function humanReviewRevisionModeLabel(mode: HumanReviewRevisionMode): string {
   return humanReviewRevisionModeLabels[mode];
+}
+
+export function exportStatusLabel(status: ExportStatus): string {
+  return exportStatusLabels[status];
+}
+
+export function exportStatusBadgeClass(status: ExportStatus): string {
+  return exportStatusBadgeClasses[status];
+}
+
+export function exportFormatLabel(format: ExportFormat): string {
+  return exportFormatLabels[format];
 }
