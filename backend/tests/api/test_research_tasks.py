@@ -68,6 +68,35 @@ def test_get_research_task_returns_workspace_and_base_fields(session):
     app.dependency_overrides.clear()
 
 
+def test_list_research_tasks_returns_recent_tasks(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+
+    payload = {
+        "industry_name": "新能源",
+        "region": "中国",
+        "time_range": "2024-2025",
+        "research_goal": "评估行业机会",
+        "target_audience": "投资团队",
+        "exclusion_scope": "不包含海外市场",
+        "created_by": "user-1",
+    }
+    create_response = client.post("/api/v1/research-tasks", json=payload)
+    task_id = create_response.json()["task_id"]
+
+    response = client.get("/api/v1/research-tasks")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body[0]["task_id"] == task_id
+    assert UUID(body[0]["workspace_id"])
+    assert body[0]["industry_name"] == payload["industry_name"]
+    assert body[0]["region"] == payload["region"]
+    assert body[0]["time_range"] == payload["time_range"]
+    assert body[0]["status"] == "planning"
+
+    app.dependency_overrides.clear()
+
+
 def test_get_shared_workspace_returns_pool_statuses(session):
     app.dependency_overrides[get_db] = get_test_db(session)
 

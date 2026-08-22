@@ -9,6 +9,7 @@ from app.models.plan_confirmation import PlanConfirmation
 from app.models.research_plan import ResearchPlan
 from app.models.research_task import ResearchTask
 from app.models.shared_workspace import SharedWorkspace
+from app.models.source import Source
 from app.models.workspace_artifact import WorkspaceArtifact
 
 
@@ -93,12 +94,25 @@ def test_key_foreign_key_relationships_are_declared() -> None:
     workspace = SharedWorkspace(task=task)
     plan = ResearchPlan(task=task)
     confirmation = PlanConfirmation(task=task, plan=plan, action="confirm", confirmed_by="user-1")
+    source = Source(
+        workspace=workspace,
+        task=task,
+        source_type="url",
+        source_name="国家统计局",
+        license_status="public",
+        access_method="web_fetch",
+        tier="tier_1",
+        status="ready",
+        created_by="user-1",
+    )
     run = AgentRun(task=task, agent_id="chief_architect")
     artifact = WorkspaceArtifact(workspace=workspace, task=task, artifact_type="outline")
     log = OperationLog(task=task, actor_id="user-1", action="create", target_type="task")
 
     assert confirmation.task is task
     assert confirmation.plan is plan
+    assert source.task is task
+    assert source.workspace is workspace
     assert run.task is task
     assert artifact.workspace is workspace
     assert artifact.task is task
@@ -109,6 +123,7 @@ def test_all_required_tables_use_postgresql_jsonb_for_structured_fields() -> Non
     expected_columns = {
         "shared_workspaces": {"pool_statuses"},
         "research_plans": {"hypotheses", "outline", "agent_split", "stage_plan"},
+        "sources": {"metadata"},
         "agent_runs": {"input_summary", "output_summary"},
         "workspace_artifacts": {"metadata"},
         "operation_logs": {"details"},
@@ -126,6 +141,7 @@ def test_all_domain_tables_are_present() -> None:
         "shared_workspaces",
         "research_plans",
         "plan_confirmations",
+        "sources",
         "agent_runs",
         "workspace_artifacts",
         "operation_logs",

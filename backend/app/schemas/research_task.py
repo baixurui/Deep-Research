@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import Field
@@ -24,5 +25,9 @@ class ResearchTaskRead(ResearchTaskCreate):
 
 class ResearchTaskListItem(SchemaBase):
     task_id: UUID
+    workspace_id: UUID | None = None
     industry_name: str
+    region: str
+    time_range: str
     status: TaskStatus
+    created_at: datetime | None = None

@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/industry_assistant"
     redis_url: str = "redis://localhost:6379/0"
     task_runner: str = "sync"
+    storage_dir: str = "storage"
     celery_broker_url: str = Field(default="redis://localhost:6379/0", alias="CELERY_BROKER_URL")
     celery_result_backend: str = Field(default="redis://localhost:6379/0", alias="CELERY_RESULT_BACKEND")
     bailian_api_key: str = Field(default="", alias="BAILIAN_API_KEY")

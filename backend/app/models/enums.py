@@ -6,6 +6,7 @@ class TaskStatus(StrEnum):
     PLANNING = "planning"
     WAITING_CONFIRMATION = "waiting_confirmation"
     READY_FOR_INGESTION = "ready_for_ingestion"
+    INGESTING = "ingesting"
     WORKSPACE_INIT_FAILED = "workspace_init_failed"
     NEEDS_HUMAN_CLARIFICATION = "needs_human_clarification"
     BLOCKED_BY_MISSING_INPUT = "blocked_by_missing_input"
@@ -54,3 +55,43 @@ class WorkspaceArtifactStatus(StrEnum):
     DRAFT = "draft"
     READY = "ready"
     ARCHIVED = "archived"
+
+
+class SourceType(StrEnum):
+    URL = "url"
+    WHITELIST = "whitelist"
+    FILE = "file"
+    OFFICIAL_API = "official_api"
+    AUTHORIZED_DATABASE = "authorized_database"
+
+
+class LicenseStatus(StrEnum):
+    PUBLIC = "public"
+    AUTHORIZED = "authorized"
+    USER_UPLOADED = "user_uploaded"
+    UNKNOWN = "unknown"
+    RESTRICTED = "restricted"
+
+
+class AccessMethod(StrEnum):
+    WEB_FETCH = "web_fetch"
+    UPLOAD = "upload"
+    API = "api"
+    MANUAL = "manual"
+    DOWNLOAD = "download"
+
+
+class SourceTier(StrEnum):
+    TIER_1 = "tier_1"
+    TIER_2 = "tier_2"
+    TIER_3 = "tier_3"
+    TIER_4 = "tier_4"
+
+
+class SourceStatus(StrEnum):
+    PENDING = "pending"
+    PROCESSING = "processing"
+    READY = "ready"
+    DUPLICATE = "duplicate"
+    BLOCKED = "blocked"
+    FAILED = "failed"

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies import get_db
-from app.schemas.research_task import ResearchTaskCreate, ResearchTaskRead
+from app.schemas.research_task import ResearchTaskCreate, ResearchTaskListItem, ResearchTaskRead
 from app.schemas.shared_workspace import SharedWorkspaceRead
 from app.services.research_task_service import ResearchTaskService
 from app.services.workspace_service import WorkspaceService
@@ -21,6 +21,23 @@ def create_research_task(payload: ResearchTaskCreate, db: Session = Depends(get_
         "workspace_id": task.workspace.workspace_id if task.workspace else None,
         "status": task.status,
     })
+
+
+@router.get("/research-tasks", response_model=list[ResearchTaskListItem])
+def list_research_tasks(db: Session = Depends(get_db)) -> list[ResearchTaskListItem]:
+    tasks = ResearchTaskService(db).list_tasks()
+    return [
+        ResearchTaskListItem.model_validate({
+            "task_id": task.task_id,
+            "workspace_id": task.workspace.workspace_id if task.workspace else None,
+            "industry_name": task.industry_name,
+            "region": task.region,
+            "time_range": task.time_range,
+            "status": task.status,
+            "created_at": task.created_at,
+        })
+        for task in tasks
+    ]
 
 
 @router.get("/research-tasks/{task_id}", response_model=ResearchTaskRead)

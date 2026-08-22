@@ -16,6 +16,7 @@ test-results/
 *.log
 *.pid
 *.tsbuildinfo
+backend/storage/
 
 # Environment
 .env

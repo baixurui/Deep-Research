@@ -19,3 +19,6 @@ class ResearchTaskService:
 
     def get_task(self, task_id: UUID) -> ResearchTask | None:
         return self.repository.get(task_id)
+
+    def list_tasks(self) -> list[ResearchTask]:
+        return self.repository.list()
