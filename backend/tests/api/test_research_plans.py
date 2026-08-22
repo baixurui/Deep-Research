@@ -7,6 +7,9 @@ from fastapi.testclient import TestClient
 from app.api.v1.dependencies import get_db
 from app.agents.router import AgentRouter
 from app.main import app
+from app.models.enums import TaskStatus, WorkspaceInitStatus
+from app.models.research_task import ResearchTask
+from app.models.shared_workspace import SharedWorkspace
 
 client = TestClient(app)
 
@@ -68,4 +71,28 @@ def test_generate_plan_returns_minimal_fields(session, monkeypatch):
     assert body["task_id"] == task_id
     assert body["status"] == "waiting_confirmation"
     assert body["handoff_to"] == "HumanReviewer"
+    app.dependency_overrides.clear()
+
+
+def test_generate_plan_blocks_when_workspace_is_not_ready(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = ResearchTask(
+        industry_name="新能源",
+        region="中国",
+        time_range="2024-2025",
+        research_goal="评估行业机会",
+        target_audience="投资团队",
+        exclusion_scope="不包含海外市场",
+        created_by="user-1",
+        status=TaskStatus.CREATED,
+    )
+    workspace = SharedWorkspace(task=task, init_status=WorkspaceInitStatus.PENDING)
+    session.add(task)
+    session.add(workspace)
+    session.commit()
+
+    response = client.post(f"/api/v1/research-tasks/{task.task_id}/plans")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Shared Workspace is not ready"
     app.dependency_overrides.clear()

@@ -88,7 +88,7 @@ def test_get_shared_workspace_returns_pool_statuses(session):
     assert response.status_code == 200
     body = response.json()
     assert body["workspace_id"] == workspace_id
-    assert body["init_status"] == "pending"
+    assert body["init_status"] == "ready"
     assert body["failure_reason"] is None
     assert body["source_pool_status"] == "empty"
     assert body["evidence_pool_status"] == "empty"

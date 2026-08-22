@@ -1,7 +1,9 @@
 from unittest.mock import Mock
 from uuid import uuid4
 
+from app.models.enums import WorkspaceInitStatus
 from app.models.research_task import ResearchTask
+from app.models.shared_workspace import SharedWorkspace
 from app.services.planning_service import PlanningService
 from app.workers.task_runner import CeleryTaskRunner
 
@@ -22,6 +24,7 @@ def test_celery_mode_does_not_create_agent_router_before_enqueue(monkeypatch):
         exclusion_scope="不包含海外市场",
         created_by="user-1",
     )
+    SharedWorkspace(task=task, init_status=WorkspaceInitStatus.READY)
     session = Mock()
     repository = Mock(get=Mock(return_value=task))
     runner = CeleryTaskRunner(task_registry={"chief_architect.generate": Mock(delay=Mock(return_value=Mock(id="job-123")))})

@@ -1,25 +1,11 @@
+import { taskStatusBadgeClass, taskStatusDescription, taskStatusLabel } from "../lib/status";
+import type { TaskStatus } from "../lib/types";
 import { Badge } from "./ui/badge";
 
-export type MainTaskStatus = "已创建" | "规划中" | "等待确认" | "可进入资料接入";
-
 type TaskStatusCardProps = {
-  status: MainTaskStatus;
-  createdAt?: string;
-  updatedAt?: string;
-};
-
-const statusClasses: Record<MainTaskStatus, string> = {
-  已创建: "bg-slate-100 text-slate-600",
-  规划中: "bg-indigo-50 text-indigo-700",
-  等待确认: "bg-amber-50 text-amber-700",
-  可进入资料接入: "bg-emerald-50 text-emerald-700"
-};
-
-const nextActions: Record<MainTaskStatus, string> = {
-  已创建: "等待 Shared Workspace 初始化",
-  规划中: "ChiefArchitect 正在生成研究计划",
-  等待确认: "研究计划已就绪，请前往确认后方可继续",
-  可进入资料接入: "计划已确认，可进入资料接入阶段"
+  status: TaskStatus;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 };
 
 export function TaskStatusCard({ status, createdAt, updatedAt }: TaskStatusCardProps) {
@@ -28,16 +14,31 @@ export function TaskStatusCard({ status, createdAt, updatedAt }: TaskStatusCardP
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">当前状态</p>
-          <p className="mt-2 text-sm font-medium text-slate-600">{nextActions[status]}</p>
+          <p className="mt-2 text-sm font-medium text-slate-600">{taskStatusDescription(status)}</p>
         </div>
-        <Badge className={statusClasses[status]}>{status}</Badge>
+        <Badge className={taskStatusBadgeClass(status)}>{taskStatusLabel(status)}</Badge>
       </div>
       {(createdAt || updatedAt) && (
         <div className="mt-4 flex flex-wrap gap-4 text-xs text-slate-400">
-          {createdAt && <span>创建于 {createdAt}</span>}
-          {updatedAt && <span>更新于 {updatedAt}</span>}
+          {createdAt && <span>创建于 {formatDateTime(createdAt)}</span>}
+          {updatedAt && <span>更新于 {formatDateTime(updatedAt)}</span>}
         </div>
       )}
     </section>
   );
+}
+
+function formatDateTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit"
+  }).format(date);
 }

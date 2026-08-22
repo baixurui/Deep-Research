@@ -13,14 +13,17 @@ from app.schemas.research_plan import (
     PlanConfirmationRequest,
     ResearchPlanRead,
 )
-from app.services.planning_service import PlanningService
+from app.services.planning_service import PlanningService, WorkspaceNotReadyError
 
 router = APIRouter()
 
 
 @router.post("/research-tasks/{task_id}/plans", response_model=ResearchPlanRead, status_code=status.HTTP_201_CREATED)
 def generate_plan(task_id: UUID, db: Session = Depends(get_db)) -> ResearchPlanRead | JSONResponse:
-    plan = PlanningService(db).generate_plan(task_id)
+    try:
+        plan = PlanningService(db).generate_plan(task_id)
+    except WorkspaceNotReadyError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
     if plan is None:
         raise HTTPException(status_code=404, detail="Research task not found")
     if isinstance(plan, dict):
@@ -31,6 +34,14 @@ def generate_plan(task_id: UUID, db: Session = Depends(get_db)) -> ResearchPlanR
 @router.get("/research-plans/{plan_id}", response_model=ResearchPlanRead)
 def get_plan(plan_id: UUID, db: Session = Depends(get_db)) -> ResearchPlanRead:
     plan = PlanningService(db).get_plan(plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Research plan not found")
+    return ResearchPlanRead.model_validate(plan)
+
+
+@router.get("/research-tasks/{task_id}/plans/latest", response_model=ResearchPlanRead)
+def get_latest_plan_for_task(task_id: UUID, db: Session = Depends(get_db)) -> ResearchPlanRead:
+    plan = PlanningService(db).get_latest_plan_for_task(task_id)
     if plan is None:
         raise HTTPException(status_code=404, detail="Research plan not found")
     return ResearchPlanRead.model_validate(plan)

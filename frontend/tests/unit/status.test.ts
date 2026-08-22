@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { taskStatusLabel } from "../../lib/status";
+import { taskStatusLabel, workspaceInitStatusLabel, workspacePoolStatusLabel } from "../../lib/status";
 
 describe("taskStatusLabel", () => {
   it("returns the Chinese label for waiting_confirmation", () => {
@@ -9,5 +9,13 @@ describe("taskStatusLabel", () => {
 
   it("returns the Chinese label for ready_for_ingestion", () => {
     expect(taskStatusLabel("ready_for_ingestion")).toBe("可进入资料接入");
+  });
+
+  it("returns workspace initialization labels", () => {
+    expect(workspaceInitStatusLabel("ready")).toBe("已就绪");
+  });
+
+  it("returns workspace pool status labels", () => {
+    expect(workspacePoolStatusLabel("empty")).toBe("空");
   });
 });

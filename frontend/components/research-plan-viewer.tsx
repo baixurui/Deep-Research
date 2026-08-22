@@ -1,84 +1,74 @@
 import type { ReactNode } from "react";
 
-export const researchPlan = {
-  hypothesis:
-    "中国新能源汽车行业正处于从政策驱动向市场驱动的转型节点，头部品牌具备规模壁垒，但中段价位市场存在结构性进入窗口。预计 2024—2026 年市场集中度将进一步提升。",
-  outline: [
-    ["第一章", "行业概览与政策环境", "市场规模、渗透率趋势、核心政策梳理"],
-    ["第二章", "竞争格局分析", "主要玩家市场份额、定位与战略对比"],
-    ["第三章", "消费者需求研究", "购车动机、价格敏感度、品类偏好"],
-    ["第四章", "技术与供应链", "电池技术路线、智能驾驶竞争维度"],
-    ["第五章", "进入机会评估", "目标细分、时机判断、风险矩阵"],
-    ["第六章", "结论与建议", "战略选项、优先行动项"]
-  ],
-  agents: [
-    ["ChiefArchitect", "主规划", "研究计划、假设制定、阶段编排、Agent 分工"],
-    ["DeepScout", "来源搜集 / 递归溯源", "原始来源发现、溯源验证、来源池写入"],
-    ["DataAnalyst", "结构化抽取 / 分析", "数据清洗、指标计算、证据池写入"],
-    ["CodeWizard", "图表 / 可视化", "图表生成、数据可视化资产输出至图表池"],
-    ["LeadWriter", "报告生成 / 润色", "章节撰写、报告结构化输出、草稿池维护"],
-    ["CriticMaster", "质量门禁 / 审校", "事实核查、逻辑一致性校验、审核记录写入"]
-  ],
-  phases: [
-    ["P1", "来源采集", "3—5 天", "DeepScout"],
-    ["P2", "数据分析", "2—3 天", "DataAnalyst、CodeWizard"],
-    ["P3", "报告生成", "2—3 天", "LeadWriter"],
-    ["P4", "质量审校", "1 天", "CriticMaster"]
-  ],
-  handoffTarget: "投资委员会研究主管 · 分发给投委全体委员"
+import type { ResearchPlan } from "../lib/types";
+
+type DisplayItem = {
+  title: string;
+  description?: string;
+  meta?: string;
 };
 
-export function ResearchPlanViewer() {
+type ResearchPlanViewerProps = {
+  plan: ResearchPlan;
+};
+
+export function ResearchPlanViewer({ plan }: ResearchPlanViewerProps) {
+  const hypotheses = normalizeList(plan.hypotheses, "假设");
+  const outline = normalizeOutline(plan.outline);
+  const agents = normalizeRecord(plan.agent_split);
+  const phases = normalizeList(plan.stage_plan, "阶段");
+
   return (
     <div className="space-y-5">
       <PlanSection num="01" title="研究假设">
-        <p className="text-sm leading-7 text-slate-700">{researchPlan.hypothesis}</p>
+        <div className="space-y-3">
+          {hypotheses.length > 0 ? hypotheses.map((item) => <DisplayRow key={`${item.title}-${item.description}`} item={item} />) : <EmptyText />}
+        </div>
       </PlanSection>
 
       <PlanSection num="02" title="报告大纲">
         <div className="space-y-3">
-          {researchPlan.outline.map(([chapter, title, description]) => (
-            <div key={chapter} className="flex gap-4 border-b border-slate-100 pb-3 last:border-0 last:pb-0">
-              <span className="w-14 shrink-0 text-xs font-mono text-slate-400">{chapter}</span>
-              <div>
-                <p className="text-sm font-semibold text-slate-800">{title}</p>
-                <p className="mt-1 text-xs text-slate-400">{description}</p>
-              </div>
-            </div>
-          ))}
+          {outline.length > 0 ? outline.map((item) => <DisplayRow key={`${item.title}-${item.description}`} item={item} />) : <EmptyText />}
         </div>
       </PlanSection>
 
       <PlanSection num="03" title="Agent 分工">
         <div className="grid gap-3 sm:grid-cols-2">
-          {researchPlan.agents.map(([name, role, responsibility]) => (
-            <article key={name} className="rounded-lg border border-slate-200 bg-white px-4 py-3">
-              <p className="font-mono text-sm font-semibold text-indigo-600">{name}</p>
-              <p className="mt-1 text-xs font-medium text-slate-600">{role}</p>
-              <p className="mt-2 text-xs leading-5 text-slate-400">{responsibility}</p>
-            </article>
-          ))}
+          {agents.length > 0 ? (
+            agents.map((item) => (
+              <article key={item.title} className="rounded-lg border border-slate-200 bg-white px-4 py-3">
+                <p className="font-mono text-sm font-semibold text-indigo-600">{item.title}</p>
+                {item.description && <p className="mt-2 text-xs leading-5 text-slate-500">{item.description}</p>}
+              </article>
+            ))
+          ) : (
+            <EmptyText />
+          )}
         </div>
       </PlanSection>
 
       <PlanSection num="04" title="阶段计划">
         <div className="space-y-3">
-          {researchPlan.phases.map(([phase, label, duration, agents]) => (
-            <div key={phase} className="flex items-start gap-3">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-xs font-mono font-bold text-indigo-700">
-                {phase}
-              </span>
-              <div>
-                <p className="text-sm font-semibold text-slate-800">{label} <span className="font-mono text-xs font-normal text-slate-400">{duration}</span></p>
-                <p className="mt-1 text-xs font-mono text-indigo-600">{agents}</p>
+          {phases.length > 0 ? (
+            phases.map((item, index) => (
+              <div key={`${item.title}-${index}`} className="flex items-start gap-3">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-xs font-mono font-bold text-indigo-700">
+                  {item.meta ?? String(index + 1).padStart(2, "0")}
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-slate-800">{item.title}</p>
+                  {item.description && <p className="mt-1 text-xs leading-5 text-slate-500">{item.description}</p>}
+                </div>
               </div>
-            </div>
-          ))}
+            ))
+          ) : (
+            <EmptyText />
+          )}
         </div>
       </PlanSection>
 
       <PlanSection num="05" title="交接对象">
-        <p className="text-sm text-slate-700">{researchPlan.handoffTarget}</p>
+        <p className="text-sm text-slate-700">{plan.handoff_to || "HumanReviewer"}</p>
       </PlanSection>
     </div>
   );
@@ -94,4 +84,90 @@ function PlanSection({ num, title, children }: { num: string; title: string; chi
       <div className="px-6 py-5">{children}</div>
     </section>
   );
+}
+
+function DisplayRow({ item }: { item: DisplayItem }) {
+  return (
+    <div className="border-b border-slate-100 pb-3 last:border-0 last:pb-0">
+      <p className="text-sm font-semibold text-slate-800">{item.title}</p>
+      {item.description && <p className="mt-1 text-xs leading-5 text-slate-500">{item.description}</p>}
+    </div>
+  );
+}
+
+function EmptyText() {
+  return <p className="text-sm text-slate-400">暂无内容</p>;
+}
+
+function normalizeList(items: unknown[], fallbackTitle: string): DisplayItem[] {
+  return items.map((item, index) => {
+    if (isRecord(item)) {
+      const title =
+        readString(item, ["title", "label", "statement", "name", "phase"]) ?? `${fallbackTitle} ${String(index + 1).padStart(2, "0")}`;
+      const description = readString(item, ["description", "detail", "validation_path", "responsibility"]) ?? stringifyRecord(item, ["id", "title", "label", "statement", "name", "phase"]);
+      const meta = readString(item, ["phase", "id"]);
+      return { title, description, meta };
+    }
+
+    return { title: `${fallbackTitle} ${String(index + 1).padStart(2, "0")}`, description: stringifyValue(item) };
+  });
+}
+
+function normalizeOutline(outline: Record<string, unknown>): DisplayItem[] {
+  const sections = outline.sections;
+  if (Array.isArray(sections)) {
+    return normalizeList(sections, "章节");
+  }
+
+  return normalizeRecord(outline);
+}
+
+function normalizeRecord(record: Record<string, unknown>): DisplayItem[] {
+  return Object.entries(record).map(([title, value]) => ({
+    title,
+    description: stringifyValue(value)
+  }));
+}
+
+function readString(record: Record<string, unknown>, keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" || typeof value === "number") {
+      return String(value);
+    }
+  }
+
+  return undefined;
+}
+
+function stringifyRecord(record: Record<string, unknown>, excludedKeys: string[]): string | undefined {
+  const parts = Object.entries(record)
+    .filter(([key]) => !excludedKeys.includes(key))
+    .map(([key, value]) => `${key}: ${stringifyValue(value)}`)
+    .filter((value) => value.trim().length > 0);
+
+  return parts.length > 0 ? parts.join("；") : undefined;
+}
+
+function stringifyValue(value: unknown): string {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stringifyValue(item)).filter(Boolean).join("、");
+  }
+  if (isRecord(value)) {
+    return Object.entries(value)
+      .map(([key, nestedValue]) => `${key}: ${stringifyValue(nestedValue)}`)
+      .join("；");
+  }
+
+  return String(value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
