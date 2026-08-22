@@ -24,7 +24,7 @@ export default async function IngestionIndexPage() {
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
           <p className="text-xs font-mono text-slate-400">资料接入</p>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-950">选择研究任务</h1>
+          <h1 className="text-3xl font-semibold text-slate-950">选择研究任务</h1>
           <p className="max-w-2xl text-sm text-slate-500">资料接入绑定具体研究任务和 Shared Workspace。</p>
         </div>
         <Button asChild variant="outline">
