@@ -3,6 +3,7 @@ import type {
   EvidenceType,
   LicenseStatus,
   PlanStatus,
+  ReportDraftStatus,
   SourceStatus,
   SourceTier,
   SourceType,
@@ -150,6 +151,20 @@ const evidenceStatusBadgeClasses: Record<EvidenceStatus, string> = {
   rejected: "bg-red-50 text-red-700"
 };
 
+const reportDraftStatusLabels: Record<ReportDraftStatus, string> = {
+  draft: "草稿",
+  ready: "可审阅",
+  needs_evidence: "待补证",
+  failed: "生成失败"
+};
+
+const reportDraftStatusBadgeClasses: Record<ReportDraftStatus, string> = {
+  draft: "bg-slate-100 text-slate-600",
+  ready: "bg-emerald-50 text-emerald-700",
+  needs_evidence: "bg-amber-50 text-amber-700",
+  failed: "bg-red-50 text-red-700"
+};
+
 export function taskStatusLabel(status: TaskStatus): string {
   return taskStatusLabels[status];
 }
@@ -216,4 +231,12 @@ export function evidenceStatusLabel(status: EvidenceStatus): string {
 
 export function evidenceStatusBadgeClass(status: EvidenceStatus): string {
   return evidenceStatusBadgeClasses[status];
+}
+
+export function reportDraftStatusLabel(status: ReportDraftStatus): string {
+  return reportDraftStatusLabels[status];
+}
+
+export function reportDraftStatusBadgeClass(status: ReportDraftStatus): string {
+  return reportDraftStatusBadgeClasses[status];
 }

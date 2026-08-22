@@ -2,7 +2,7 @@
 
 ## 1. 设计原则
 
-本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入和 `F4` 来源与证据表增量。不包含报告生成、图表生成、质量门禁、人审修订和版本导出的接口。
+本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿增量。不包含 F6 引用溯源、F7 质量门禁、F8 人审修订和 F9 版本导出的接口。
 
 API 设计遵循以下原则：
 
@@ -406,9 +406,86 @@ API 设计遵循以下原则：
 - 抽取成功后写入 `evidence_snapshot` artifact 和 `evidence_extracted` 操作日志。
 - 有证据时 `evidence_pool_status` 更新为 `active`；无证据时更新为 `blocked`。
 
+## 10. 报告初稿
+
+### 查询任务报告初稿列表
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts`
+
+按版本倒序返回当前任务的报告初稿列表。
+
+### 查询最新报告初稿
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/latest`
+
+当任务尚无报告初稿时返回 `404`。
+
+### 查询单个报告初稿
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/{draft_id}`
+
+返回指定初稿的 Markdown、章节结构、Claim-Evidence 绑定、基础图表建议和覆盖率统计。
+
+### 生成报告初稿
+
+- **请求方式 (Method):** `POST`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/generate`
+- **Content-Type:** `application/json`
+
+请求体：
+
+```json
+{
+  "force": false,
+  "created_by": "local-user",
+  "max_evidence_per_section": 5
+}
+```
+
+响应核心字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `created` | boolean | 是否创建了新版本；证据未变化且 `force=false` 时复用最新版本 |
+| `evidence_count` | number | 参与生成的证据总数 |
+| `sections_ready_count` | number | 证据满足最低要求的章节数 |
+| `sections_needing_evidence_count` | number | 仍需补证的章节数 |
+| `chart_count` | number | 生成的基础图表草稿建议数量 |
+| `draft` | object | 报告初稿主体 |
+
+`draft` 关键字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `draft_id` | uuid | 报告初稿 ID |
+| `version` | number | 任务内递增版本号 |
+| `title` | string | 报告初稿标题 |
+| `status` | string | `draft`、`ready`、`needs_evidence` 或 `failed` |
+| `markdown` | string | 可审阅 Markdown 初稿 |
+| `sections` | array | 章节结构、摘要、结论和证据绑定 |
+| `evidence_ids` | array | 本版本实际使用的证据 ID |
+| `chart_suggestions` | array | 基础图表草稿建议 |
+| `coverage` | object | 章节、结论和证据覆盖统计 |
+| `metadata` | object | 生成器版本、证据 fingerprint、数据截止时间和 Markdown 文件路径 |
+
+### 报告初稿规则
+
+- 生成前要求任务存在且 Shared Workspace 已就绪。
+- 生成前要求证据池非空；无证据时返回 `409`，并将草稿池状态标记为 `blocked`。
+- 当前实现使用规则生成器，保证本地验收结果稳定。
+- 章节模板固定为 9 个章节：摘要与关键结论、研究范围与方法、市场规模与增长趋势、竞争格局与主要玩家、政策监管与合规边界、产业链与基础设施、用户需求与商业模式、风险与不确定性、进入机会与后续补证清单。
+- `force=false` 时，如果证据 fingerprint 未变化，复用最新初稿；`force=true` 时创建新版本。
+- 生成成功后写入 `report_draft_markdown` artifact，由 `LeadWriter` 负责。
+- 生成图表草稿建议后写入 `chart_draft` artifact，由 `CodeWizard` 负责。
+- 生成成功后将 `draft_pool_status` 更新为 `active`；有图表建议时将 `chart_pool_status` 更新为 `active`，否则更新为 `blocked`。
+- Markdown 文件写入后端 `storage/reports/{task_id}/draft-v{version}.md`，该目录不进入 Git。
+
 ---
 
-## 10. 错误码
+## 11. 错误码
 
 | 错误码 | 场景 | 处理建议 |
 |---|---|---|
@@ -420,10 +497,12 @@ API 设计遵循以下原则：
 | `INVALID_CONFIRMATION_ACTION` | 确认动作非法 | 使用 `confirm`、`modify` 或 `terminate` |
 | `SOURCE_NOT_READY` | 暂无可用来源 | 先接入或修复来源 |
 | `EVIDENCE_EXTRACTION_FAILED` | 证据抽取失败 | 检查来源解析结果后重试 |
+| `DRAFT_EVIDENCE_EMPTY` | 证据池为空，无法生成报告初稿 | 先接入资料并抽取证据 |
+| `DRAFT_NOT_FOUND` | 报告初稿不存在 | 先生成初稿或检查 `draft_id` |
 
 ---
 
-## 11. 状态流转约束
+## 12. 状态流转约束
 
 ```text
 created → planning → waiting_confirmation → ready_for_ingestion → ingesting
@@ -436,4 +515,4 @@ created → planning → waiting_confirmation → ready_for_ingestion → ingest
 - `blocked_by_missing_input`
 - `cancelled`
 
-计划确认后允许进入资料接入；来源接入成功后任务进入 `ingesting`。证据抽取不单独推进任务状态，但会更新 Shared Workspace 的证据池状态。
+计划确认后允许进入资料接入；来源接入成功后任务进入 `ingesting`。证据抽取和报告初稿生成不单独推进任务状态，但会更新 Shared Workspace 的证据池、草稿池和图表池状态。

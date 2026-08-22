@@ -5,6 +5,8 @@ import {
   evidenceStatusLabel,
   evidenceTypeLabel,
   isPlanWaitingConfirmation,
+  reportDraftStatusBadgeClass,
+  reportDraftStatusLabel,
   sourceStatusLabel,
   taskStatusLabel,
   workspaceInitStatusLabel,
@@ -45,5 +47,11 @@ describe("taskStatusLabel", () => {
     expect(evidenceTypeLabel("metric")).toBe("指标数据");
     expect(evidenceStatusLabel("needs_review")).toBe("需复核");
     expect(evidenceStatusBadgeClass("approved")).toContain("emerald");
+  });
+
+  it("returns report draft labels and badge classes", () => {
+    expect(reportDraftStatusLabel("needs_evidence")).toBe("待补证");
+    expect(reportDraftStatusLabel("ready")).toBe("可审阅");
+    expect(reportDraftStatusBadgeClass("failed")).toContain("red");
   });
 });

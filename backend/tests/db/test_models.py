@@ -7,6 +7,7 @@ from app.models.evidence import Evidence
 from app.models.agent_run import AgentRun
 from app.models.operation_log import OperationLog
 from app.models.plan_confirmation import PlanConfirmation
+from app.models.report_draft import ReportDraft
 from app.models.research_plan import ResearchPlan
 from app.models.research_task import ResearchTask
 from app.models.shared_workspace import SharedWorkspace
@@ -124,6 +125,19 @@ def test_key_foreign_key_relationships_are_declared() -> None:
         fingerprint="fingerprint-1",
         created_by="user-1",
     )
+    draft = ReportDraft(
+        workspace=workspace,
+        task=task,
+        version=1,
+        title="新能源汽车行业进入研究报告初稿",
+        status="needs_evidence",
+        markdown="# 初稿",
+        sections=[{"section_id": "summary", "title": "摘要"}],
+        evidence_ids=[str(evidence.evidence_id)],
+        chart_suggestions=[{"chart_id": "metric_table", "chart_type": "table"}],
+        coverage={"coverage_percent": 100},
+        created_by="user-1",
+    )
     log = OperationLog(task=task, actor_id="user-1", action="create", target_type="task")
 
     assert confirmation.task is task
@@ -136,6 +150,8 @@ def test_key_foreign_key_relationships_are_declared() -> None:
     assert evidence.task is task
     assert evidence.workspace is workspace
     assert evidence.source is source
+    assert draft.task is task
+    assert draft.workspace is workspace
     assert log.task is task
 
 
@@ -145,6 +161,7 @@ def test_all_required_tables_use_postgresql_jsonb_for_structured_fields() -> Non
         "research_plans": {"hypotheses", "outline", "agent_split", "stage_plan"},
         "sources": {"metadata"},
         "evidence": {"metadata"},
+        "report_drafts": {"sections", "evidence_ids", "chart_suggestions", "coverage", "metadata"},
         "agent_runs": {"input_summary", "output_summary"},
         "workspace_artifacts": {"metadata"},
         "operation_logs": {"details"},
@@ -164,6 +181,7 @@ def test_all_domain_tables_are_present() -> None:
         "plan_confirmations",
         "sources",
         "evidence",
+        "report_drafts",
         "agent_runs",
         "workspace_artifacts",
         "operation_logs",

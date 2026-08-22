@@ -6,10 +6,13 @@ import type {
   QueuedPlanJob,
   ResearchEvidence,
   ResearchPlan,
+  ResearchReportDraft,
   ResearchSource,
   ResearchTask,
   ResearchTaskCreateInput,
   ResearchTaskSummary,
+  ReportDraftGenerateRequest,
+  ReportDraftGenerationResult,
   SharedWorkspace,
   SourceBatchResult,
   SourceIngestionResult,
@@ -70,6 +73,7 @@ const backendErrorTranslations: Record<string, string> = {
   "Research task not found": "未找到研究任务。",
   "Research plan not found": "未找到研究计划。",
   "Evidence extraction failed": "证据抽取失败，请稍后重试。",
+  "Report draft generation failed": "报告初稿生成失败，请稍后重试。",
   "Shared workspace not found": "未找到共享工作区。",
   "Shared Workspace is not initialized": "共享工作区尚未初始化，请返回任务详情检查工作区状态。",
   "Shared Workspace is not ready": "共享工作区尚未就绪，请稍后重试或返回任务详情检查工作区状态。",
@@ -113,7 +117,8 @@ const fieldLabels: Record<string, string> = {
   source_url: "URL",
   target_audience: "目标读者",
   tier: "来源层级",
-  time_range: "时间范围"
+  time_range: "时间范围",
+  max_evidence_per_section: "每章证据上限"
 };
 
 export function translateApiErrorMessage(detail: unknown, status?: number): string {
@@ -295,6 +300,22 @@ export function buildEvidenceExtractUrl(taskId: string): string {
   return `${buildEvidenceForTaskUrl(taskId)}/extract`;
 }
 
+export function buildDraftsForTaskUrl(taskId: string): string {
+  return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/drafts`;
+}
+
+export function buildLatestDraftForTaskUrl(taskId: string): string {
+  return `${buildDraftsForTaskUrl(taskId)}/latest`;
+}
+
+export function buildDraftForTaskUrl(taskId: string, draftId: string): string {
+  return `${buildDraftsForTaskUrl(taskId)}/${encodePathSegment(draftId)}`;
+}
+
+export function buildDraftGenerateUrl(taskId: string): string {
+  return `${buildDraftsForTaskUrl(taskId)}/generate`;
+}
+
 export function createResearchTask(payload: ResearchTaskCreateInput): Promise<ResearchTask> {
   return requestJson<ResearchTask>(buildTasksUrl(), {
     method: "POST",
@@ -331,6 +352,18 @@ export function getEvidenceForTask(
 
 export function getEvidenceForSource(taskId: string, sourceId: string): Promise<ResearchEvidence[]> {
   return requestJson<ResearchEvidence[]>(buildEvidenceForSourceUrl(taskId, sourceId));
+}
+
+export function getDraftsForTask(taskId: string): Promise<ResearchReportDraft[]> {
+  return requestJson<ResearchReportDraft[]>(buildDraftsForTaskUrl(taskId));
+}
+
+export function getLatestDraftForTask(taskId: string): Promise<ResearchReportDraft> {
+  return requestJson<ResearchReportDraft>(buildLatestDraftForTaskUrl(taskId));
+}
+
+export function getDraftForTask(taskId: string, draftId: string): Promise<ResearchReportDraft> {
+  return requestJson<ResearchReportDraft>(buildDraftForTaskUrl(taskId, draftId));
 }
 
 export function generateResearchPlan(taskId: string): Promise<ResearchPlan | QueuedPlanJob> {
@@ -385,6 +418,17 @@ export function extractEvidence(taskId: string, payload: EvidenceExtractRequest 
       source_ids: payload.source_ids ?? null,
       force: payload.force ?? false,
       created_by: payload.created_by ?? "local-user"
+    })
+  });
+}
+
+export function generateReportDraft(taskId: string, payload: ReportDraftGenerateRequest = {}): Promise<ReportDraftGenerationResult> {
+  return requestJson<ReportDraftGenerationResult>(buildDraftGenerateUrl(taskId), {
+    method: "POST",
+    body: JSON.stringify({
+      force: payload.force ?? false,
+      created_by: payload.created_by ?? "local-user",
+      max_evidence_per_section: payload.max_evidence_per_section ?? 5
     })
   });
 }

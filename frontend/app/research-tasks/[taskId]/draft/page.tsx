@@ -1,0 +1,110 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { ReportDraftWorkbench } from "../../../../components/report-draft-workbench";
+import { SharedWorkspaceSummary } from "../../../../components/shared-workspace-summary";
+import { ApiError, getEvidenceForTask, getLatestDraftForTask, getLatestPlanForTask, getResearchTask, getSharedWorkspace } from "../../../../lib/api-client";
+import { buildTaskIngestionPath, buildTaskPath } from "../../../../lib/routes";
+import type { ResearchEvidence, ResearchPlan, ResearchReportDraft, SharedWorkspace } from "../../../../lib/types";
+
+export default async function ResearchTaskDraftPage({ params }: { params: Promise<{ taskId: string }> }) {
+  const { taskId } = await params;
+  const task = await loadTask(taskId);
+  const workspace = task.workspace_id ? await loadWorkspace(task.workspace_id) : null;
+  const [evidence, latestDraft, latestPlan] = await Promise.all([loadEvidence(task.task_id), loadLatestDraft(task.task_id), loadLatestPlan(task.task_id)]);
+  const canGenerate = latestPlan?.status === "confirmed" && workspace?.init_status === "ready" && evidence.length > 0;
+
+  return (
+    <main className="mx-auto w-full max-w-7xl px-6 py-8">
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-2">
+          <p className="text-xs font-mono text-slate-400">任务管理 / {task.task_id} / 报告初稿</p>
+          <h1 className="text-3xl font-semibold tracking-tight text-slate-950">报告初稿</h1>
+          <p className="max-w-2xl text-sm text-slate-500">{task.industry_name}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={buildTaskIngestionPath(task.task_id)}
+            className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+          >
+            返回资料接入
+          </Link>
+          <Link
+            href={buildTaskPath(task.task_id)}
+            className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+          >
+            返回任务详情
+          </Link>
+        </div>
+      </header>
+
+      <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div>
+          <ReportDraftWorkbench
+            taskId={task.task_id}
+            canGenerate={canGenerate}
+            evidenceCount={evidence.length}
+            initialDraft={latestDraft}
+            variant="full"
+          />
+        </div>
+        <SharedWorkspaceSummary workspaceId={task.workspace_id ?? "未初始化"} workspace={workspace} />
+      </section>
+    </main>
+  );
+}
+
+async function loadTask(taskId: string) {
+  try {
+    return await getResearchTask(taskId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      notFound();
+    }
+    throw error;
+  }
+}
+
+async function loadWorkspace(workspaceId: string): Promise<SharedWorkspace | null> {
+  try {
+    return await getSharedWorkspace(workspaceId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function loadEvidence(taskId: string): Promise<ResearchEvidence[]> {
+  try {
+    return await getEvidenceForTask(taskId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return [];
+    }
+    throw error;
+  }
+}
+
+async function loadLatestDraft(taskId: string): Promise<ResearchReportDraft | null> {
+  try {
+    return await getLatestDraftForTask(taskId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function loadLatestPlan(taskId: string): Promise<ResearchPlan | null> {
+  try {
+    return await getLatestPlanForTask(taskId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}

@@ -6,6 +6,14 @@ from app.schemas.research_plan import (
     ResearchPlanCreate,
     ResearchPlanRead,
 )
+from app.schemas.report_draft import (
+    DraftChartSuggestionRead,
+    DraftClaimRead,
+    DraftSectionRead,
+    ReportDraftGenerateRequest,
+    ReportDraftGenerationResult,
+    ReportDraftRead,
+)
 from app.schemas.research_task import ResearchTaskCreate, ResearchTaskListItem, ResearchTaskRead
 from app.schemas.shared_workspace import SharedWorkspaceRead
 from app.schemas.source import (
@@ -22,10 +30,16 @@ __all__ = [
     "PlanConfirmationRequest",
     "ResearchPlanCreate",
     "ResearchPlanRead",
+    "ReportDraftGenerateRequest",
+    "ReportDraftGenerationResult",
+    "ReportDraftRead",
     "ResearchTaskCreate",
     "ResearchTaskListItem",
     "ResearchTaskRead",
     "SchemaBase",
+    "DraftChartSuggestionRead",
+    "DraftClaimRead",
+    "DraftSectionRead",
     "EvidenceExtractRequest",
     "EvidenceExtractionResult",
     "EvidenceRead",
