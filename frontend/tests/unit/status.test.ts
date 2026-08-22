@@ -7,6 +7,8 @@ import {
   evidenceStatusLabel,
   evidenceTypeLabel,
   isPlanWaitingConfirmation,
+  qualityReviewStatusBadgeClass,
+  qualityReviewStatusLabel,
   reportDraftStatusBadgeClass,
   reportDraftStatusLabel,
   sourceStatusLabel,
@@ -61,5 +63,12 @@ describe("taskStatusLabel", () => {
     expect(citationSupportStatusLabel("direct_support")).toBe("直接支撑");
     expect(citationSupportStatusLabel("missing_evidence")).toBe("无证据");
     expect(citationSupportStatusBadgeClass("source_unavailable")).toContain("rose");
+  });
+
+  it("returns quality review labels and badge classes", () => {
+    expect(qualityReviewStatusLabel("passed")).toBe("通过");
+    expect(qualityReviewStatusLabel("needs_revision")).toBe("需修订");
+    expect(qualityReviewStatusLabel("blocked")).toBe("已阻断");
+    expect(qualityReviewStatusBadgeClass("blocked")).toContain("red");
   });
 });

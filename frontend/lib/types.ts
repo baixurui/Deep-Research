@@ -42,6 +42,8 @@ export type ReportDraftStatus = "draft" | "ready" | "needs_evidence" | "failed";
 
 export type CitationSupportStatus = "direct_support" | "weak_support" | "missing_evidence" | "source_unavailable";
 
+export type QualityReviewStatus = "passed" | "needs_revision" | "blocked";
+
 export interface ResearchTaskCreateInput {
   industry_name: string;
   region: string;
@@ -324,6 +326,101 @@ export interface CitationTraceGenerationResult {
   citation_coverage_percent: number;
   direct_support_percent: number;
   traces: CitationTrace[];
+}
+
+export interface QualityReviewCheck {
+  check_id: string;
+  name: string;
+  status: "passed" | "warning" | "failed";
+  severity: "warning" | "blocker";
+  detail: string;
+  recommendation: string;
+  value?: number;
+  threshold?: number;
+}
+
+export interface QualityReviewFinding {
+  finding_id: string;
+  severity: "warning" | "blocker";
+  support_status: string;
+  section_id: string | null;
+  section_title: string | null;
+  claim_id: string | null;
+  claim_text: string;
+  citation_label: string | null;
+  evidence_id: string | null;
+  source_id: string | null;
+  source_name: string | null;
+  source_location: string | null;
+  reason: string;
+  recommendation: string;
+}
+
+export interface QualitySectionReview {
+  section_id: string;
+  section_title: string;
+  status: string;
+  claim_count: number;
+  citation_count: number;
+  direct_support_count: number;
+  weak_support_count: number;
+  missing_evidence_count: number;
+  source_unavailable_count: number;
+  needs_evidence_note: string | null;
+}
+
+export interface QualityReviewAction {
+  action_id: string;
+  severity: "warning" | "blocker";
+  title: string;
+  description: string;
+  related_check_id: string;
+}
+
+export interface QualityReview {
+  review_id: string;
+  workspace_id: string;
+  task_id: string;
+  draft_id: string;
+  status: QualityReviewStatus;
+  score: number;
+  decision_reason: string;
+  citation_coverage_percent: number;
+  direct_support_percent: number;
+  weak_support_percent: number;
+  claim_count: number;
+  citation_count: number;
+  blocker_count: number;
+  warning_count: number;
+  input_fingerprint: string;
+  thresholds: Record<string, unknown>;
+  checks: QualityReviewCheck[];
+  findings: QualityReviewFinding[];
+  section_reviews: QualitySectionReview[];
+  required_actions: QualityReviewAction[];
+  metadata: Record<string, unknown>;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QualityReviewRunRequest {
+  force?: boolean;
+  auto_trace?: boolean;
+  created_by?: string;
+  min_citation_coverage_percent?: number;
+  min_direct_support_percent?: number;
+  max_weak_support_percent?: number;
+  min_quality_score?: number;
+  allow_missing_evidence?: boolean;
+  allow_source_unavailable?: boolean;
+}
+
+export interface QualityReviewRunResult {
+  task_id: string;
+  draft_id: string;
+  created: boolean;
+  review: QualityReview;
 }
 
 export interface ResearchTaskSummary {

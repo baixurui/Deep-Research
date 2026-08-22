@@ -171,7 +171,7 @@ function Stat({ label, value, tone = "slate", icon }: { label: string; value: nu
   return (
     <div className="rounded-xl border border-slate-200 bg-white px-5 py-4">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">{label}</p>
+        <p className="text-xs font-semibold uppercase text-slate-400">{label}</p>
         <span className={colorClass}>{icon}</span>
       </div>
       <p className={`mt-2 text-2xl font-semibold ${colorClass}`}>{value}</p>

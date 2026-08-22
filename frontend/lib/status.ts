@@ -4,6 +4,7 @@ import type {
   EvidenceType,
   LicenseStatus,
   PlanStatus,
+  QualityReviewStatus,
   ReportDraftStatus,
   SourceStatus,
   SourceTier,
@@ -180,6 +181,18 @@ const citationSupportStatusBadgeClasses: Record<CitationSupportStatus, string> =
   source_unavailable: "bg-rose-50 text-rose-700"
 };
 
+const qualityReviewStatusLabels: Record<QualityReviewStatus, string> = {
+  passed: "通过",
+  needs_revision: "需修订",
+  blocked: "已阻断"
+};
+
+const qualityReviewStatusBadgeClasses: Record<QualityReviewStatus, string> = {
+  passed: "bg-emerald-50 text-emerald-700",
+  needs_revision: "bg-amber-50 text-amber-700",
+  blocked: "bg-red-50 text-red-700"
+};
+
 export function taskStatusLabel(status: TaskStatus): string {
   return taskStatusLabels[status];
 }
@@ -262,4 +275,12 @@ export function citationSupportStatusLabel(status: CitationSupportStatus): strin
 
 export function citationSupportStatusBadgeClass(status: CitationSupportStatus): string {
   return citationSupportStatusBadgeClasses[status];
+}
+
+export function qualityReviewStatusLabel(status: QualityReviewStatus): string {
+  return qualityReviewStatusLabels[status];
+}
+
+export function qualityReviewStatusBadgeClass(status: QualityReviewStatus): string {
+  return qualityReviewStatusBadgeClasses[status];
 }
