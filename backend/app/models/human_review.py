@@ -54,6 +54,7 @@ class HumanReview(Base):
         foreign_keys=[result_draft_id],
     )
     quality_review: Mapped["ReviewRecord | None"] = relationship(back_populates="human_reviews")
+    export_records: Mapped[list["ExportRecord"]] = relationship(back_populates="human_review")
 
     def __init__(self, **kwargs):
         kwargs.setdefault("status", HumanReviewStatus.APPLIED)
@@ -70,3 +71,4 @@ from app.models.report_draft import ReportDraft
 from app.models.research_task import ResearchTask
 from app.models.review_record import ReviewRecord
 from app.models.shared_workspace import SharedWorkspace
+from app.models.export_record import ExportRecord

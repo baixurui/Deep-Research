@@ -8,6 +8,7 @@ from app.api.v1.jobs import router as jobs_router
 from app.api.v1.quality_reviews import router as quality_reviews_router
 from app.api.v1.research_plans import router as research_plans_router
 from app.api.v1.research_tasks import router as research_tasks_router
+from app.api.v1.report_exports import router as report_exports_router
 from app.api.v1.report_drafts import router as report_drafts_router
 from app.api.v1.sources import router as sources_router
 
@@ -22,3 +23,4 @@ api_router.include_router(report_drafts_router)
 api_router.include_router(citation_traces_router)
 api_router.include_router(quality_reviews_router)
 api_router.include_router(human_reviews_router)
+api_router.include_router(report_exports_router)

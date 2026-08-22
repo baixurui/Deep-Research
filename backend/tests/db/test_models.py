@@ -6,6 +6,7 @@ from app.db.base import Base
 from app.models.agent_run import AgentRun
 from app.models.citation_trace import CitationTrace
 from app.models.evidence import Evidence
+from app.models.export_record import ExportRecord
 from app.models.human_review import HumanReview
 from app.models.operation_log import OperationLog
 from app.models.plan_confirmation import PlanConfirmation
@@ -205,6 +206,22 @@ def test_key_foreign_key_relationships_are_declared() -> None:
         change_summary="已完成人审修订。",
         created_by="reviewer-1",
     )
+    export = ExportRecord(
+        workspace=workspace,
+        task=task,
+        draft=draft,
+        quality_review=review,
+        human_review=human_review,
+        status="ready",
+        export_format="markdown_zip",
+        package_path="storage/exports/example.zip",
+        package_size_bytes=1024,
+        package_checksum="a" * 64,
+        manifest={"manifest_version": "f9_version_export_manifest_v1"},
+        included_artifacts=[{"path": "report.md", "kind": "report_markdown"}],
+        export_metadata={"generator_version": "traceable_version_export_v1"},
+        created_by="user-1",
+    )
     log = OperationLog(task=task, actor_id="user-1", action="create", target_type="task")
 
     assert confirmation.task is task
@@ -232,6 +249,11 @@ def test_key_foreign_key_relationships_are_declared() -> None:
     assert human_review.source_draft is draft
     assert human_review.result_draft is draft
     assert human_review.quality_review is review
+    assert export.task is task
+    assert export.workspace is workspace
+    assert export.draft is draft
+    assert export.quality_review is review
+    assert export.human_review is human_review
     assert log.task is task
 
 
@@ -245,6 +267,7 @@ def test_all_required_tables_use_postgresql_jsonb_for_structured_fields() -> Non
         "citation_traces": {"source_snapshot", "evidence_snapshot", "metadata"},
         "review_records": {"thresholds", "checks", "findings", "section_reviews", "required_actions", "metadata"},
         "human_review_records": {"original_section_snapshot", "revised_section_snapshot", "required_actions_snapshot", "metadata"},
+        "export_records": {"manifest", "included_artifacts", "metadata"},
         "agent_runs": {"input_summary", "output_summary"},
         "workspace_artifacts": {"metadata"},
         "operation_logs": {"details"},
@@ -268,6 +291,7 @@ def test_all_domain_tables_are_present() -> None:
         "citation_traces",
         "review_records",
         "human_review_records",
+        "export_records",
         "agent_runs",
         "workspace_artifacts",
         "operation_logs",

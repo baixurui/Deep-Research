@@ -34,6 +34,7 @@ class ResearchTask(Base):
     citation_traces: Mapped[list["CitationTrace"]] = relationship(back_populates="task", cascade="all, delete-orphan")
     review_records: Mapped[list["ReviewRecord"]] = relationship(back_populates="task", cascade="all, delete-orphan")
     human_reviews: Mapped[list["HumanReview"]] = relationship(back_populates="task", cascade="all, delete-orphan")
+    export_records: Mapped[list["ExportRecord"]] = relationship(back_populates="task", cascade="all, delete-orphan")
     agent_runs: Mapped[list["AgentRun"]] = relationship(back_populates="task", cascade="all, delete-orphan")
     artifacts: Mapped[list["WorkspaceArtifact"]] = relationship(back_populates="task", cascade="all, delete-orphan")
     operation_logs: Mapped[list["OperationLog"]] = relationship(back_populates="task", cascade="all, delete-orphan")
@@ -55,4 +56,5 @@ from app.models.report_draft import ReportDraft
 from app.models.citation_trace import CitationTrace
 from app.models.review_record import ReviewRecord
 from app.models.human_review import HumanReview
+from app.models.export_record import ExportRecord
 from app.models.workspace_artifact import WorkspaceArtifact
