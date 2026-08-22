@@ -1,7 +1,10 @@
 import type {
   ConfirmationAction,
+  EvidenceExtractRequest,
+  EvidenceExtractionResult,
   PlanConfirmation,
   QueuedPlanJob,
+  ResearchEvidence,
   ResearchPlan,
   ResearchSource,
   ResearchTask,
@@ -66,6 +69,7 @@ async function readErrorMessage(response: Response): Promise<string> {
 const backendErrorTranslations: Record<string, string> = {
   "Research task not found": "未找到研究任务。",
   "Research plan not found": "未找到研究计划。",
+  "Evidence extraction failed": "证据抽取失败，请稍后重试。",
   "Shared workspace not found": "未找到共享工作区。",
   "Shared Workspace is not initialized": "共享工作区尚未初始化，请返回任务详情检查工作区状态。",
   "Shared Workspace is not ready": "共享工作区尚未就绪，请稍后重试或返回任务详情检查工作区状态。",
@@ -96,6 +100,7 @@ const fieldLabels: Record<string, string> = {
   description: "备注",
   exclusion_scope: "排除范围",
   file: "文件",
+  force: "重新抽取",
   industry_name: "研究行业",
   license_status: "授权状态",
   published_at: "发布日期",
@@ -103,6 +108,7 @@ const fieldLabels: Record<string, string> = {
   region: "研究地区",
   research_goal: "研究目的",
   source_name: "来源名称",
+  source_ids: "来源范围",
   source_type: "来源类型",
   source_url: "URL",
   target_audience: "目标读者",
@@ -277,6 +283,18 @@ export function buildSourcesForTaskUrl(taskId: string): string {
   return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/sources`;
 }
 
+export function buildEvidenceForTaskUrl(taskId: string): string {
+  return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/evidence`;
+}
+
+export function buildEvidenceForSourceUrl(taskId: string, sourceId: string): string {
+  return `${buildSourcesForTaskUrl(taskId)}/${encodePathSegment(sourceId)}/evidence`;
+}
+
+export function buildEvidenceExtractUrl(taskId: string): string {
+  return `${buildEvidenceForTaskUrl(taskId)}/extract`;
+}
+
 export function createResearchTask(payload: ResearchTaskCreateInput): Promise<ResearchTask> {
   return requestJson<ResearchTask>(buildTasksUrl(), {
     method: "POST",
@@ -302,6 +320,17 @@ export function getSourcePolicy(): Promise<SourcePolicyRead> {
 
 export function getSourcesForTask(taskId: string): Promise<ResearchSource[]> {
   return requestJson<ResearchSource[]>(buildSourcesForTaskUrl(taskId));
+}
+
+export function getEvidenceForTask(
+  taskId: string,
+  filters?: { source_id?: string | null; status?: string | null; subject?: string | null }
+): Promise<ResearchEvidence[]> {
+  return requestJson<ResearchEvidence[]>(withQuery(buildEvidenceForTaskUrl(taskId), filters));
+}
+
+export function getEvidenceForSource(taskId: string, sourceId: string): Promise<ResearchEvidence[]> {
+  return requestJson<ResearchEvidence[]>(buildEvidenceForSourceUrl(taskId, sourceId));
 }
 
 export function generateResearchPlan(taskId: string): Promise<ResearchPlan | QueuedPlanJob> {
@@ -349,6 +378,17 @@ export function uploadSourceFile(taskId: string, formData: FormData): Promise<So
   });
 }
 
+export function extractEvidence(taskId: string, payload: EvidenceExtractRequest = {}): Promise<EvidenceExtractionResult> {
+  return requestJson<EvidenceExtractionResult>(buildEvidenceExtractUrl(taskId), {
+    method: "POST",
+    body: JSON.stringify({
+      source_ids: payload.source_ids ?? null,
+      force: payload.force ?? false,
+      created_by: payload.created_by ?? "local-user"
+    })
+  });
+}
+
 export function terminateResearchTask(taskId: string, reason: string): Promise<{ task_id: string; status: string; message: string }> {
   return requestJson(`${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/terminate`, {
     method: "POST",
@@ -362,4 +402,15 @@ export function isGeneratedResearchPlan(response: ResearchPlan | QueuedPlanJob):
 
 function isFormDataBody(body: BodyInit): boolean {
   return typeof FormData !== "undefined" && body instanceof FormData;
+}
+
+function withQuery(path: string, filters?: Record<string, string | null | undefined>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters ?? {})) {
+    if (value) {
+      params.set(key, value);
+    }
+  }
+  const query = params.toString();
+  return query ? `${path}?${query}` : path;
 }

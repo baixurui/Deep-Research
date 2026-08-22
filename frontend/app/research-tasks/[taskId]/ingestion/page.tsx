@@ -1,14 +1,23 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { EvidenceWorkbench } from "../../../../components/evidence-workbench";
 import { SharedWorkspaceSummary } from "../../../../components/shared-workspace-summary";
 import { SourceIngestionWorkbench } from "../../../../components/source-ingestion-workbench";
 import { TaskStatusCard } from "../../../../components/task-status-card";
 import { Badge } from "../../../../components/ui/badge";
-import { ApiError, getLatestPlanForTask, getResearchTask, getSharedWorkspace, getSourcePolicy, getSourcesForTask } from "../../../../lib/api-client";
+import {
+  ApiError,
+  getEvidenceForTask,
+  getLatestPlanForTask,
+  getResearchTask,
+  getSharedWorkspace,
+  getSourcePolicy,
+  getSourcesForTask
+} from "../../../../lib/api-client";
 import { buildPlanConfirmationPath, buildTaskPath } from "../../../../lib/routes";
 import { planStatusBadgeClass, planStatusLabel, workspacePoolStatusLabel } from "../../../../lib/status";
-import type { ResearchPlan, ResearchSource, SharedWorkspace, SourcePolicyRead } from "../../../../lib/types";
+import type { ResearchEvidence, ResearchPlan, ResearchSource, SharedWorkspace, SourcePolicyRead } from "../../../../lib/types";
 
 export default async function ResearchTaskIngestionPage({ params }: { params: Promise<{ taskId: string }> }) {
   const { taskId } = await params;
@@ -18,7 +27,8 @@ export default async function ResearchTaskIngestionPage({ params }: { params: Pr
   const isPlanConfirmed = latestPlan?.status === "confirmed";
   const isWorkspaceReady = workspace?.init_status === "ready";
   const isReadyForIngestion = ["ready_for_ingestion", "ingesting"].includes(task.status) && isPlanConfirmed && isWorkspaceReady;
-  const [sources, policy] = await Promise.all([loadSources(task.task_id), loadSourcePolicy()]);
+  const [sources, policy, evidence] = await Promise.all([loadSources(task.task_id), loadSourcePolicy(), loadEvidence(task.task_id)]);
+  const canExtractEvidence = isReadyForIngestion && sources.some((source) => source.status === "ready");
 
   return (
     <main className="mx-auto w-full max-w-7xl px-6 py-8">
@@ -78,6 +88,7 @@ export default async function ResearchTaskIngestionPage({ params }: { params: Pr
             </div>
           </section>
           <SourceIngestionWorkbench taskId={task.task_id} canIngest={isReadyForIngestion} initialSources={sources} policy={policy} />
+          <EvidenceWorkbench taskId={task.task_id} canExtract={canExtractEvidence} initialEvidence={evidence} sources={sources} />
         </div>
         <SharedWorkspaceSummary workspaceId={task.workspace_id ?? "未初始化"} workspace={workspace} />
       </section>
@@ -88,6 +99,17 @@ export default async function ResearchTaskIngestionPage({ params }: { params: Pr
 async function loadSources(taskId: string): Promise<ResearchSource[]> {
   try {
     return await getSourcesForTask(taskId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return [];
+    }
+    throw error;
+  }
+}
+
+async function loadEvidence(taskId: string): Promise<ResearchEvidence[]> {
+  try {
+    return await getEvidenceForTask(taskId);
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return [];
