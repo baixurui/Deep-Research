@@ -2,7 +2,7 @@
 
 ## 1. 设计原则
 
-本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源和 `F7` 质量门禁增量。不包含 F8 人审修订和 F9 版本导出的接口。
+本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁和 `F8` 人审修订增量。不包含 F9 版本导出的接口。
 
 API 设计遵循以下原则：
 
@@ -648,7 +648,87 @@ API 设计遵循以下原则：
 
 ---
 
-## 13. 错误码
+## 13. 人审修订
+
+### 查询指定初稿人审修订记录
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/{draft_id}/human-reviews`
+
+按创建时间倒序返回指定源草稿的人审修订记录。
+
+### 查询最新人审修订结果
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/human-reviews/latest`
+
+返回最近一次人审修订记录和对应结果 ReportDraft。若没有人审修订记录，返回 `404`。
+
+### 应用人审修订
+
+- **请求方式 (Method):** `POST`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/{draft_id}/human-reviews/apply`
+- **Content-Type:** `application/json`
+
+请求体：
+
+```json
+{
+  "reviewer_id": "local-user",
+  "revision_mode": "section_rerun",
+  "section_id": "summary",
+  "instruction": "删除无证据和来源不可复查断言，保留可复核证据并降低弱证据确定性。",
+  "quality_review_id": null,
+  "replacement_summary": null,
+  "replacement_claims": null,
+  "clear_missing_evidence_note": true,
+  "created_by": "local-user"
+}
+```
+
+响应核心字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `source_draft_id` | uuid | 源草稿 ID |
+| `result_draft_id` | uuid | 结果草稿 ID |
+| `created` | boolean | 是否创建新修订 |
+| `revision` | object | HumanReview 主体 |
+| `draft` | object | 新生成的 ReportDraft |
+
+`HumanReview` 关键字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `revision_id` | uuid | 人审修订记录 ID |
+| `source_draft_id` | uuid | 源草稿 ID |
+| `result_draft_id` | uuid/null | 修订后草稿 ID |
+| `quality_review_id` | uuid/null | 关联质量门禁记录 |
+| `status` | string | `applied` 或 `rejected` |
+| `revision_mode` | string | `section_rerun`、`manual_edit` 或 `mixed` |
+| `reviewer_id` | string | 审阅人 |
+| `section_id` | string | 修订章节 |
+| `instruction` | string | 人审意见 |
+| `original_section_snapshot` | object | 修订前章节快照 |
+| `revised_section_snapshot` | object | 修订后章节快照 |
+| `required_actions_snapshot` | array | F7 required actions 快照 |
+| `markdown_patch` | string/null | Markdown diff |
+| `change_summary` | string | 修订摘要 |
+
+### 人审修订规则
+
+- 运行前要求任务、报告初稿存在且 Shared Workspace 已就绪。
+- 未指定 `quality_review_id` 时，系统使用源草稿最近一次质量门禁记录；没有质量门禁记录时也允许人工修订。
+- `section_rerun` 会消费门禁 findings，删除无证据或来源不可复查 Claim，并降级弱证据 Claim。
+- `manual_edit` 和 `mixed` 可提交替换摘要与替换 Claim。
+- 修订成功后创建新的 ReportDraft 版本，不修改源草稿。
+- 修订成功后写入 `report_draft_markdown` 和 `human_review_revision` artifact。
+- 修订成功后写入 `human_review_revision_applied` 操作日志。
+- 修订成功后将草稿池和审核记录池置为 `active`，新稿需要重新运行引用溯源和质量门禁。
+
+---
+
+## 14. 错误码
 
 | 错误码 | 场景 | 处理建议 |
 |---|---|---|
@@ -665,10 +745,12 @@ API 设计遵循以下原则：
 | `CITATION_TRACE_NOT_FOUND` | 引用溯源不存在 | 先生成引用溯源或检查 `draft_id` |
 | `QUALITY_REVIEW_NOT_FOUND` | 质量门禁记录不存在 | 先运行质量门禁或检查 `draft_id` |
 | `QUALITY_REVIEW_INPUT_MISSING` | 未生成引用溯源且不允许自动补全 | 先生成引用溯源或开启 `auto_trace` |
+| `HUMAN_REVIEW_NOT_FOUND` | 人审修订记录不存在 | 先提交人审修订或检查 `draft_id` |
+| `HUMAN_REVIEW_SECTION_NOT_FOUND` | 修订章节不存在 | 检查 `section_id` |
 
 ---
 
-## 14. 状态流转约束
+## 15. 状态流转约束
 
 ```text
 created → planning → waiting_confirmation → ready_for_ingestion → ingesting
@@ -681,4 +763,4 @@ created → planning → waiting_confirmation → ready_for_ingestion → ingest
 - `blocked_by_missing_input`
 - `cancelled`
 
-计划确认后允许进入资料接入；来源接入成功后任务进入 `ingesting`。证据抽取、报告初稿生成、引用溯源和质量门禁不单独推进任务状态，但会更新 Shared Workspace 产物、操作日志和相关池状态。
+计划确认后允许进入资料接入；来源接入成功后任务进入 `ingesting`。证据抽取、报告初稿生成、引用溯源、质量门禁和人审修订不单独推进任务状态，但会更新 Shared Workspace 产物、操作日志和相关池状态。
