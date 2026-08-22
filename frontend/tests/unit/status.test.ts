@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { taskStatusLabel, workspaceInitStatusLabel, workspacePoolStatusLabel } from "../../lib/status";
+import { isPlanWaitingConfirmation, taskStatusLabel, workspaceInitStatusLabel, workspacePoolStatusLabel } from "../../lib/status";
 
 describe("taskStatusLabel", () => {
   it("returns the Chinese label for waiting_confirmation", () => {
@@ -17,5 +17,10 @@ describe("taskStatusLabel", () => {
 
   it("returns workspace pool status labels", () => {
     expect(workspacePoolStatusLabel("empty")).toBe("空");
+  });
+
+  it("identifies only waiting plans as needing confirmation", () => {
+    expect(isPlanWaitingConfirmation("waiting_confirmation")).toBe(true);
+    expect(isPlanWaitingConfirmation("confirmed")).toBe(false);
   });
 });

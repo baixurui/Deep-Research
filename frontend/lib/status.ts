@@ -94,6 +94,10 @@ export function planStatusBadgeClass(status: PlanStatus): string {
   return planStatusBadgeClasses[status];
 }
 
+export function isPlanWaitingConfirmation(status: PlanStatus): boolean {
+  return status === "waiting_confirmation";
+}
+
 export function workspaceInitStatusLabel(status: WorkspaceInitStatus): string {
   return workspaceInitStatusLabels[status];
 }

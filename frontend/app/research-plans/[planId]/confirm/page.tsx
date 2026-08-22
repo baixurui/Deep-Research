@@ -32,7 +32,7 @@ export default async function ResearchPlanConfirmPage({ params }: { params: Prom
 
       <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <ResearchPlanViewer plan={plan} />
-        <PlanConfirmationActions planId={plan.plan_id} taskId={plan.task_id} />
+        <PlanConfirmationActions planId={plan.plan_id} taskId={plan.task_id} planStatus={plan.status} />
       </section>
     </main>
   );

@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { SharedWorkspaceSummary } from "../../../components/shared-workspace-summary";
 import { TaskStatusCard } from "../../../components/task-status-card";
 import { ApiError, getLatestPlanForTask, getResearchTask, getSharedWorkspace } from "../../../lib/api-client";
-import { taskStatusLabel } from "../../../lib/status";
+import { isPlanWaitingConfirmation, taskStatusLabel } from "../../../lib/status";
 import type { ResearchPlan, SharedWorkspace } from "../../../lib/types";
 
 export default async function ResearchTaskDetailPage({ params }: { params: Promise<{ taskId: string }> }) {
@@ -12,6 +12,7 @@ export default async function ResearchTaskDetailPage({ params }: { params: Promi
   const task = await loadTask(taskId);
   const workspace = task.workspace_id ? await loadWorkspace(task.workspace_id) : null;
   const latestPlan = await loadLatestPlan(task.task_id);
+  const isWaitingForPlanConfirmation = latestPlan ? isPlanWaitingConfirmation(latestPlan.status) : false;
 
   return (
     <main className="mx-auto w-full max-w-7xl px-6 py-8">
@@ -25,7 +26,7 @@ export default async function ResearchTaskDetailPage({ params }: { params: Promi
             href={`/research-plans/${latestPlan.plan_id}/confirm`}
             className="inline-flex items-center justify-center rounded-md bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700"
           >
-            查看研究计划
+            {isWaitingForPlanConfirmation ? "查看研究计划" : "查看已确认计划"}
           </Link>
         ) : (
           <span className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-400">
@@ -34,10 +35,17 @@ export default async function ResearchTaskDetailPage({ params }: { params: Promi
         )}
       </header>
 
-      {latestPlan && (
+      {latestPlan && isWaitingForPlanConfirmation && (
         <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4">
           <p className="text-sm font-semibold text-amber-800">研究计划已生成，等待确认</p>
           <p className="mt-1 text-xs text-amber-700">ChiefArchitect 已完成研究计划规划。确认前不会进入资料接入阶段。</p>
+        </div>
+      )}
+
+      {latestPlan && latestPlan.status === "confirmed" && (
+        <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-4">
+          <p className="text-sm font-semibold text-emerald-800">研究计划已确认</p>
+          <p className="mt-1 text-xs text-emerald-700">任务已完成第一阶段确认，可进入资料接入准备。</p>
         </div>
       )}
 

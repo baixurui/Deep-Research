@@ -1,25 +1,29 @@
 "use client";
 
 import { Ban, CheckCircle2, Loader2, MessageSquare } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { confirmResearchPlan } from "../lib/api-client";
-import type { ConfirmationAction } from "../lib/types";
+import { isPlanWaitingConfirmation, planStatusLabel } from "../lib/status";
+import type { ConfirmationAction, PlanStatus } from "../lib/types";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 
 type PlanConfirmationActionsProps = {
   planId: string;
   taskId: string;
+  planStatus: PlanStatus;
 };
 
-export function PlanConfirmationActions({ planId, taskId }: PlanConfirmationActionsProps) {
+export function PlanConfirmationActions({ planId, taskId, planStatus }: PlanConfirmationActionsProps) {
   const router = useRouter();
   const [comment, setComment] = useState("");
   const [pendingAction, setPendingAction] = useState<ConfirmationAction | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const isWaiting = isPlanWaitingConfirmation(planStatus);
 
   async function submitAction(action: ConfirmationAction) {
     if (action === "modify" && !comment.trim()) {
@@ -59,6 +63,19 @@ export function PlanConfirmationActions({ planId, taskId }: PlanConfirmationActi
       <div className="border-b border-slate-200 bg-slate-50 px-5 py-4">
         <p className="text-xs font-semibold uppercase tracking-widest text-slate-500">计划确认操作区</p>
       </div>
+      {!isWaiting ? (
+        <div className="space-y-4 px-5 py-5">
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700" role="status">
+            计划当前状态：{planStatusLabel(planStatus)}
+          </div>
+          <Button asChild className="w-full gap-2 bg-indigo-600 hover:bg-indigo-700">
+            <Link href={`/research-tasks/${taskId}`}>
+              <CheckCircle2 className="size-4" aria-hidden="true" />
+              返回任务详情
+            </Link>
+          </Button>
+        </div>
+      ) : (
       <div className="space-y-5 px-5 py-5">
         <section className="space-y-2">
           <p className="text-xs font-medium text-slate-500">主操作</p>
@@ -119,6 +136,7 @@ export function PlanConfirmationActions({ planId, taskId }: PlanConfirmationActi
           </div>
         )}
       </div>
+      )}
     </aside>
   );
 }
