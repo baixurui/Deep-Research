@@ -25,6 +25,7 @@ from app.models.research_task import ResearchTask
 from app.models.review_record import ReviewRecord
 from app.models.source import Source
 from app.models.workspace_artifact import WorkspaceArtifact
+from app.services.agent_run_service import AgentRunService
 from app.services.citation_trace_service import evidence_snapshot, source_snapshot
 from app.services.source_ingestion_service import resolve_storage_root
 
@@ -89,13 +90,47 @@ class ReportExportService:
         task = self._get_ready_task(task_id)
         draft = self._get_draft(task_id, draft_id)
         if options.export_format not in SUPPORTED_EXPORT_FORMATS:
+            AgentRunService(self.session).record(
+                task=task,
+                agent_id="LeadWriter",
+                input_summary=report_export_input_summary(task_id=task_id, draft_id=draft_id, options=options, created_by=created_by),
+                output_summary={"action": "report_export", "export_format": options.export_format.value},
+                status="failed",
+                failure_reason="暂不支持该导出格式。",
+            )
+            self.session.commit()
             raise ReportExportError("暂不支持该导出格式。", status_code=400)
 
         quality_review = self._latest_quality_review(task_id, draft.draft_id)
         if options.require_quality_passed:
             if quality_review is None:
+                AgentRunService(self.session).record(
+                    task=task,
+                    agent_id="LeadWriter",
+                    input_summary=report_export_input_summary(task_id=task_id, draft_id=draft_id, options=options, created_by=created_by),
+                    output_summary={"action": "report_export", "export_format": options.export_format.value, "quality_review_required": True},
+                    status="failed",
+                    failure_reason="正式导出前需要先运行质量门禁并通过。",
+                    handoff_to="CriticMaster",
+                )
+                self.session.commit()
                 raise ReportExportError("正式导出前需要先运行质量门禁并通过。", status_code=409)
             if quality_review.status != QualityReviewStatus.PASSED:
+                AgentRunService(self.session).record(
+                    task=task,
+                    agent_id="LeadWriter",
+                    input_summary=report_export_input_summary(task_id=task_id, draft_id=draft_id, options=options, created_by=created_by),
+                    output_summary={
+                        "action": "report_export",
+                        "export_format": options.export_format.value,
+                        "quality_review_id": str(quality_review.review_id),
+                        "quality_review_status": quality_review.status.value,
+                    },
+                    status="failed",
+                    failure_reason="正式导出被质量门禁拦截：最新质量门禁未通过。",
+                    handoff_to="CriticMaster",
+                )
+                self.session.commit()
                 raise ReportExportError("正式导出被质量门禁拦截：最新质量门禁未通过。", status_code=409)
 
         traces = self._load_citation_traces(draft.draft_id)
@@ -164,6 +199,24 @@ class ReportExportService:
 
         artifact = self._write_export_artifact(task, draft, export)
         self._write_operation_log(task, draft, export, artifact, created_by)
+        AgentRunService(self.session).record(
+            task=task,
+            agent_id="LeadWriter",
+            input_summary=report_export_input_summary(task_id=task_id, draft_id=draft_id, options=options, created_by=created_by),
+            output_summary={
+                "action": "report_export",
+                "export_id": str(export.export_id),
+                "artifact_id": str(artifact.artifact_id),
+                "export_format": export.export_format.value,
+                "package_size_bytes": export.package_size_bytes,
+                "package_checksum": export.package_checksum,
+                "included_artifact_count": len(export.included_artifacts),
+                "quality_review_id": str(export.quality_review_id) if export.quality_review_id else None,
+                "human_review_id": str(export.human_review_id) if export.human_review_id else None,
+                "generator_version": EXPORT_GENERATOR_VERSION,
+            },
+            status="succeeded",
+        )
         self.session.commit()
         return ReportExportSummary(task_id=task_id, draft_id=draft.draft_id, created=True, export=export)
 
@@ -310,6 +363,16 @@ class ReportExportService:
                 },
             )
         )
+
+
+def report_export_input_summary(*, task_id: UUID, draft_id: UUID, options: ExportOptions, created_by: str) -> dict:
+    return {
+        "action": "report_export",
+        "task_id": str(task_id),
+        "draft_id": str(draft_id),
+        "created_by": created_by,
+        "options": export_options_dict(options),
+    }
 
 
 def build_manifest(

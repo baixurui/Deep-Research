@@ -8,11 +8,12 @@ from sqlalchemy.orm import Session
 
 from app.agents.router import AgentRouter
 from app.core.config import settings
-from app.models.enums import ConfirmationAction, PlanStatus, TaskStatus, WorkspaceInitStatus
+from app.models.enums import AgentRunStatus, ConfirmationAction, PlanStatus, TaskStatus, WorkspaceInitStatus
 from app.models.plan_confirmation import PlanConfirmation
 from app.models.research_plan import ResearchPlan
 from app.models.research_task import ResearchTask
 from app.repositories.research_task_repository import ResearchTaskRepository
+from app.services.agent_run_service import AgentRunService
 from app.workers.task_runner import CeleryTaskRunner, SyncTaskRunner, TaskRunner
 
 
@@ -63,6 +64,18 @@ def _task_context(task: ResearchTask) -> dict:
     }
 
 
+def _chief_architect_input_summary(task: ResearchTask) -> dict:
+    return {
+        "task_id": str(task.task_id),
+        "industry_name": task.industry_name,
+        "region": task.region,
+        "time_range": task.time_range,
+        "research_goal_length": len(task.research_goal or ""),
+        "target_audience": task.target_audience,
+        "exclusion_scope_length": len(task.exclusion_scope or ""),
+    }
+
+
 class PlanningService:
     default_task_runner: TaskRunner | None = None
 
@@ -97,7 +110,21 @@ class PlanningService:
         if queued.get("status") == "queued":
             return queued
 
-        result = self.agent_router.run("ChiefArchitect", _task_context(task))
+        input_summary = _chief_architect_input_summary(task)
+        try:
+            result = self.agent_router.run("ChiefArchitect", _task_context(task))
+        except Exception as error:
+            AgentRunService(self.session).record(
+                task=task,
+                agent_id="ChiefArchitect",
+                input_summary=input_summary,
+                output_summary={},
+                status=AgentRunStatus.FAILED,
+                failure_reason=str(error),
+            )
+            self.session.commit()
+            raise
+
         output = result.output
         plan = ResearchPlan(
             task=task,
@@ -110,6 +137,24 @@ class PlanningService:
         )
         self.session.add(plan)
         task.status = TaskStatus.WAITING_CONFIRMATION
+        handoff_to = output.get("handoff_to", getattr(result, "handoff_to", None) or "HumanReviewer")
+        AgentRunService(self.session).record(
+            task=task,
+            agent_id=result.agent_id,
+            input_summary=input_summary,
+            output_summary={
+                "model_name": result.model_name,
+                "plan_status": PlanStatus.WAITING_CONFIRMATION.value,
+                "hypotheses_count": len(output.get("hypotheses", [])),
+                "outline_section_count": len(output.get("outline", {}).get("sections", [])) if isinstance(output.get("outline"), dict) else 0,
+                "stage_count": len(output.get("stage_plan", [])),
+                "agent_split_count": len(output.get("agent_split", {})) if isinstance(output.get("agent_split"), dict) else 0,
+                "handoff_to": handoff_to,
+            },
+            status=getattr(result, "status", AgentRunStatus.SUCCEEDED.value),
+            failure_reason=getattr(result, "failure_reason", None),
+            handoff_to=handoff_to,
+        )
         self.session.commit()
         self.session.refresh(plan)
         return plan

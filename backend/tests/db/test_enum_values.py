@@ -1,5 +1,7 @@
+from app.models.agent_run import AgentRun
 from app.models.citation_trace import CitationTrace
 from app.models.enums import (
+    AgentRunStatus,
     CitationSupportStatus,
     EvidenceStatus,
     EvidenceType,
@@ -29,6 +31,12 @@ def test_task_status_enum_persists_values_not_names():
     column_type = ResearchTask.__table__.c.status.type
 
     assert column_type.enums == [status.value for status in TaskStatus]
+
+
+def test_agent_run_status_enum_persists_values_not_names():
+    column_type = AgentRun.__table__.c.status.type
+
+    assert column_type.enums == [status.value for status in AgentRunStatus]
 
 
 def test_source_status_enum_persists_values_not_names():

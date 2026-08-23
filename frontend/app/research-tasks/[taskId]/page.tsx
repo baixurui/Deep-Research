@@ -1,18 +1,20 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { AgentRunTimeline } from "../../../components/agent-run-timeline";
 import { SharedWorkspaceSummary } from "../../../components/shared-workspace-summary";
 import { TaskStatusCard } from "../../../components/task-status-card";
-import { ApiError, getLatestPlanForTask, getResearchTask, getSharedWorkspace } from "../../../lib/api-client";
+import { ApiError, getAgentRunsForTask, getLatestPlanForTask, getResearchTask, getSharedWorkspace } from "../../../lib/api-client";
 import { buildTaskDraftPath, buildTaskIngestionPath } from "../../../lib/routes";
 import { isPlanWaitingConfirmation, taskStatusLabel } from "../../../lib/status";
-import type { ResearchPlan, SharedWorkspace } from "../../../lib/types";
+import type { AgentRun, ResearchPlan, SharedWorkspace } from "../../../lib/types";
 
 export default async function ResearchTaskDetailPage({ params }: { params: Promise<{ taskId: string }> }) {
   const { taskId } = await params;
   const task = await loadTask(taskId);
   const workspace = task.workspace_id ? await loadWorkspace(task.workspace_id) : null;
   const latestPlan = await loadLatestPlan(task.task_id);
+  const agentRuns = await loadAgentRuns(task.task_id);
   const isWaitingForPlanConfirmation = latestPlan ? isPlanWaitingConfirmation(latestPlan.status) : false;
 
   return (
@@ -79,6 +81,7 @@ export default async function ResearchTaskDetailPage({ params }: { params: Promi
               <Info label="排除范围" value={task.exclusion_scope} block />
             </div>
           </section>
+          <AgentRunTimeline runs={agentRuns} />
         </div>
         <SharedWorkspaceSummary workspaceId={task.workspace_id ?? "未初始化"} workspace={workspace} />
       </section>
@@ -114,6 +117,17 @@ async function loadLatestPlan(taskId: string): Promise<ResearchPlan | null> {
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return null;
+    }
+    throw error;
+  }
+}
+
+async function loadAgentRuns(taskId: string): Promise<AgentRun[]> {
+  try {
+    return await getAgentRunsForTask(taskId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return [];
     }
     throw error;
   }

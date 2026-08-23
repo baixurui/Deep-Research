@@ -2,7 +2,7 @@
 
 ## 1. 设计原则
 
-本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订、`F9` 版本导出、`F10` 博查资料发现、`F11` 资料质量增强、`F12` 资料发现导入护栏和 `F13` DOCX 发布级导出增量。
+本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订、`F9` 版本导出、`F10` 博查资料发现、`F11` 资料质量增强、`F12` 资料发现导入护栏、`F13` DOCX 发布级导出和 `F14` Agent 运行轨迹增量。
 
 API 设计遵循以下原则：
 
@@ -922,7 +922,71 @@ API 设计遵循以下原则：
 - 前端默认只勾选 `metadata.quality.default_selected=true` 的推荐候选；一般公开网页会展示为“需人工确认”，用户手动勾选后才提交确认标记。
 - 博查摘要、snippet 和搜索总结只作为来源线索，不直接写入 Evidence。
 
-## 16. 错误码
+## 16. Agent 运行轨迹
+
+### 查询任务 Agent 运行轨迹
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/agent-runs`
+
+按创建时间升序返回当前任务的 AgentRun 列表。任务不存在时返回 `404`。
+
+响应字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `run_id` | uuid | Agent 运行记录 ID |
+| `task_id` | uuid | 所属研究任务 ID |
+| `agent_id` | string | Agent ID，例如 `ChiefArchitect`、`DeepScout`、`DataAnalyst`、`LeadWriter`、`CodeWizard`、`CriticMaster` |
+| `input_summary` | object | 输入摘要 |
+| `output_summary` | object | 输出摘要 |
+| `status` | string | `pending`、`running`、`succeeded`、`failed` 或 `cancelled` |
+| `failure_reason` | string/null | 失败原因 |
+| `handoff_to` | string/null | 交接对象 |
+| `created_at` | datetime | 创建时间 |
+| `updated_at` | datetime | 更新时间 |
+
+响应示例：
+
+```json
+[
+  {
+    "run_id": "550e8400-e29b-41d4-a716-446655440000",
+    "task_id": "550e8400-e29b-41d4-a716-446655440001",
+    "agent_id": "ChiefArchitect",
+    "input_summary": {
+      "industry_name": "中国新能源汽车行业",
+      "region": "中国",
+      "time_range": "2021-2026",
+      "research_goal_length": 24
+    },
+    "output_summary": {
+      "model_name": "deepseek-v4-pro",
+      "hypotheses_count": 5,
+      "outline_section_count": 2,
+      "stage_count": 1
+    },
+    "status": "succeeded",
+    "failure_reason": null,
+    "handoff_to": "HumanReviewer",
+    "created_at": "2026-08-23T10:00:00Z",
+    "updated_at": "2026-08-23T10:00:00Z"
+  }
+]
+```
+
+### Agent 运行轨迹规则
+
+- 生成研究计划时写入 `ChiefArchitect`。
+- 博查资料发现、候选导入、URL/文件接入写入 `DeepScout`。
+- 证据抽取写入 `DataAnalyst`。
+- 报告初稿、引用溯源和版本导出写入 `LeadWriter`。
+- 图表草稿建议写入 `CodeWizard`。
+- 质量门禁写入 `CriticMaster`。
+- AgentRun 摘要只保存计数、状态、ID、格式、版本、模型名和门禁结果等安全字段。
+- AgentRun 摘要不得保存 API Key、token、secret、authorization、来源正文、证据正文、报告正文、完整 prompt 或完整模型响应。
+
+## 17. 错误码
 
 | 错误码 | 场景 | 处理建议 |
 |---|---|---|
@@ -946,10 +1010,11 @@ API 设计遵循以下原则：
 | `SOURCE_DISCOVERY_CONFIG_MISSING` | 缺少博查 API Key | 配置 `BOCHA_API_KEY` 后重试 |
 | `SOURCE_DISCOVERY_FAILED` | 博查请求失败或返回格式异常 | 稍后重试，或检查博查服务与后端日志 |
 | `SOURCE_DISCOVERY_CANDIDATE_BLOCKED` | 候选 URL 不符合公开接入规则 | 更换来源或改用授权文件上传 |
+| `AGENT_RUN_TASK_NOT_FOUND` | 查询 Agent 运行轨迹时任务不存在 | 检查 `task_id` |
 
 ---
 
-## 17. 状态流转约束
+## 18. 状态流转约束
 
 ```text
 created → planning → waiting_confirmation → ready_for_ingestion → ingesting
@@ -962,4 +1027,4 @@ created → planning → waiting_confirmation → ready_for_ingestion → ingest
 - `blocked_by_missing_input`
 - `cancelled`
 
-计划确认后允许进入博查资料发现或资料接入；来源接入成功后任务进入 `ingesting`。资料发现、证据抽取、报告初稿生成、引用溯源、质量门禁、人审修订和版本导出不单独推进任务状态，但会更新 Shared Workspace 产物、操作日志和相关产物记录。
+计划确认后允许进入博查资料发现或资料接入；来源接入成功后任务进入 `ingesting`。资料发现、证据抽取、报告初稿生成、引用溯源、质量门禁、人审修订、版本导出和 AgentRun 写入不单独推进任务状态，但会更新 Shared Workspace 产物、操作日志和相关产物记录。
