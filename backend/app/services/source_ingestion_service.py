@@ -36,6 +36,7 @@ from app.models.research_task import ResearchTask
 from app.models.source import Source
 from app.models.workspace_artifact import WorkspaceArtifact
 from app.schemas.source import SourceUrlCreate
+from app.services.agent_run_service import AgentRunService
 
 MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024
 MAX_TASK_UPLOAD_BYTES = 500 * 1024 * 1024
@@ -111,6 +112,12 @@ class SourceIngestionService:
         task = self._get_ready_task(task_id)
         normalized_url = normalize_url(str(payload.source_url))
         policy = match_whitelist_policy(normalized_url)
+        input_summary = url_ingestion_agent_input_summary(
+            task=task,
+            payload=payload,
+            normalized_url=normalized_url,
+            policy_key=policy.key if policy else None,
+        )
         if payload.source_type == SourceType.WHITELIST and policy is None:
             return self._create_blocked_url_source(
                 task=task,
@@ -126,6 +133,14 @@ class SourceIngestionService:
         existing = self._find_existing_url(task.task_id, normalized_url)
         if existing is not None:
             self._record_duplicate(existing, {"kind": "url", "url": normalized_url, "created_by": payload.created_by})
+            AgentRunService(self.session).record(
+                task=task,
+                agent_id="DeepScout",
+                input_summary=input_summary,
+                output_summary=source_ingestion_agent_output_summary(existing, [], duplicate_of_source_id=existing.source_id, action="url_ingestion"),
+                status="succeeded",
+                handoff_to="DataAnalyst",
+            )
             self.session.commit()
             return IngestionResult(source=existing, artifact_ids=[], duplicate_of_source_id=existing.source_id)
 
@@ -157,6 +172,13 @@ class SourceIngestionService:
                 source.license_status = LicenseStatus.RESTRICTED
                 source.failure_reason = fetched_block_reason
                 self._write_operation_log(task, payload.created_by, "source_blocked", source)
+                AgentRunService(self.session).record(
+                    task=task,
+                    agent_id="DeepScout",
+                    input_summary=input_summary,
+                    output_summary=source_ingestion_agent_output_summary(source, [], action="url_ingestion"),
+                    status="succeeded",
+                )
                 self.session.commit()
                 return IngestionResult(source=source, artifact_ids=[])
 
@@ -184,12 +206,28 @@ class SourceIngestionService:
             artifact_ids = self._create_artifacts(task, source, storage_paths, parsed, raw_kind="url_snapshot")
             self._mark_source_pool_active(task)
             self._write_operation_log(task, payload.created_by, "source_ingested", source)
+            AgentRunService(self.session).record(
+                task=task,
+                agent_id="DeepScout",
+                input_summary=input_summary,
+                output_summary=source_ingestion_agent_output_summary(source, artifact_ids, action="url_ingestion"),
+                status="succeeded",
+                handoff_to="DataAnalyst",
+            )
             self.session.commit()
             return IngestionResult(source=source, artifact_ids=artifact_ids)
         except SourceIngestionError as error:
             source.status = SourceStatus.FAILED
             source.failure_reason = str(error)
             self._write_operation_log(task, payload.created_by, "source_failed", source)
+            AgentRunService(self.session).record(
+                task=task,
+                agent_id="DeepScout",
+                input_summary=input_summary,
+                output_summary=source_ingestion_agent_output_summary(source, [], action="url_ingestion"),
+                status="failed",
+                failure_reason=str(error),
+            )
             self.session.commit()
             return IngestionResult(source=source, artifact_ids=[])
 
@@ -210,22 +248,65 @@ class SourceIngestionService:
     ) -> IngestionResult:
         task = self._get_ready_task(task_id)
         if not authorization_confirmed:
+            self._record_file_ingestion_failure(
+                task,
+                filename=filename,
+                content_length=len(content),
+                created_by=created_by,
+                failure_reason="上传资料需要确认已获得使用授权。",
+            )
             raise SourceIngestionError("上传资料需要确认已获得使用授权。", status_code=400)
         if not filename:
+            self._record_file_ingestion_failure(
+                task,
+                filename=filename,
+                content_length=len(content),
+                created_by=created_by,
+                failure_reason="上传文件缺少文件名。",
+            )
             raise SourceIngestionError("上传文件缺少文件名。", status_code=400)
         if len(content) > MAX_FILE_SIZE_BYTES:
+            self._record_file_ingestion_failure(
+                task,
+                filename=filename,
+                content_length=len(content),
+                created_by=created_by,
+                failure_reason="文件超过 50 MB 单文件上限。",
+            )
             raise SourceIngestionError("文件超过 50 MB 单文件上限。", status_code=413)
 
         extension = Path(filename).suffix.lower().lstrip(".")
         if extension not in SUPPORTED_FILE_EXTENSIONS:
+            self._record_file_ingestion_failure(
+                task,
+                filename=filename,
+                content_length=len(content),
+                created_by=created_by,
+                failure_reason="不支持的文件类型。",
+            )
             raise SourceIngestionError("不支持的文件类型。", status_code=415)
         if self._task_uploaded_bytes(task.task_id) + len(content) > MAX_TASK_UPLOAD_BYTES:
+            self._record_file_ingestion_failure(
+                task,
+                filename=filename,
+                content_length=len(content),
+                created_by=created_by,
+                failure_reason="单任务上传资料总量超过 500 MB 上限。",
+            )
             raise SourceIngestionError("单任务上传资料总量超过 500 MB 上限。", status_code=413)
 
         checksum = sha256_hex(content)
         existing = self._find_existing_file(task.task_id, checksum)
         if existing is not None:
             self._record_duplicate(existing, {"kind": "file", "filename": filename, "created_by": created_by})
+            AgentRunService(self.session).record(
+                task=task,
+                agent_id="DeepScout",
+                input_summary=file_ingestion_agent_input_summary(task=task, filename=filename, content_length=len(content), created_by=created_by),
+                output_summary=source_ingestion_agent_output_summary(existing, [], duplicate_of_source_id=existing.source_id, action="file_ingestion"),
+                status="succeeded",
+                handoff_to="DataAnalyst",
+            )
             self.session.commit()
             return IngestionResult(source=existing, artifact_ids=[], duplicate_of_source_id=existing.source_id)
 
@@ -268,6 +349,14 @@ class SourceIngestionService:
         artifact_ids = self._create_artifacts(task, source, storage_paths, parsed, raw_kind="uploaded_file")
         self._mark_source_pool_active(task)
         self._write_operation_log(task, created_by, "source_uploaded", source)
+        AgentRunService(self.session).record(
+            task=task,
+            agent_id="DeepScout",
+            input_summary=file_ingestion_agent_input_summary(task=task, filename=filename, content_length=len(content), created_by=created_by),
+            output_summary=source_ingestion_agent_output_summary(source, artifact_ids, action="file_ingestion"),
+            status="succeeded",
+            handoff_to="DataAnalyst",
+        )
         self.session.commit()
         return IngestionResult(source=source, artifact_ids=artifact_ids)
 
@@ -306,11 +395,36 @@ class SourceIngestionService:
                     total += content_length
         return total
 
+    def _record_file_ingestion_failure(self, task: ResearchTask, *, filename: str, content_length: int, created_by: str, failure_reason: str) -> None:
+        AgentRunService(self.session).record(
+            task=task,
+            agent_id="DeepScout",
+            input_summary=file_ingestion_agent_input_summary(task=task, filename=filename, content_length=content_length, created_by=created_by),
+            output_summary={"action": "file_ingestion", "status": SourceStatus.FAILED.value},
+            status="failed",
+            failure_reason=failure_reason,
+        )
+        self.session.commit()
+
     def _create_blocked_url_source(self, *, task: ResearchTask, payload: SourceUrlCreate, normalized_url: str, reason: str) -> IngestionResult:
         policy = match_whitelist_policy(normalized_url)
+        input_summary = url_ingestion_agent_input_summary(
+            task=task,
+            payload=payload,
+            normalized_url=normalized_url,
+            policy_key=policy.key if policy else None,
+        )
         existing = self._find_existing_url(task.task_id, normalized_url)
         if existing is not None:
             self._record_duplicate(existing, {"kind": "blocked_url", "url": normalized_url, "created_by": payload.created_by})
+            AgentRunService(self.session).record(
+                task=task,
+                agent_id="DeepScout",
+                input_summary=input_summary,
+                output_summary=source_ingestion_agent_output_summary(existing, [], duplicate_of_source_id=existing.source_id, action="url_ingestion"),
+                status="succeeded",
+                handoff_to="DataAnalyst",
+            )
             self.session.commit()
             return IngestionResult(source=existing, artifact_ids=[], duplicate_of_source_id=existing.source_id)
 
@@ -335,6 +449,13 @@ class SourceIngestionService:
         self.session.add(source)
         self._mark_source_pool_blocked(task)
         self._write_operation_log(task, payload.created_by, "source_blocked", source)
+        AgentRunService(self.session).record(
+            task=task,
+            agent_id="DeepScout",
+            input_summary=input_summary,
+            output_summary=source_ingestion_agent_output_summary(source, [], action="url_ingestion"),
+            status="succeeded",
+        )
         self.session.commit()
         return IngestionResult(source=source, artifact_ids=[])
 
@@ -420,6 +541,55 @@ class SourceIngestionService:
                 },
             )
         )
+
+
+def url_ingestion_agent_input_summary(*, task: ResearchTask, payload: SourceUrlCreate, normalized_url: str, policy_key: str | None) -> dict:
+    return {
+        "action": "url_ingestion",
+        "task_id": str(task.task_id),
+        "source_type": payload.source_type.value,
+        "source_name": payload.source_name,
+        "normalized_url": normalized_url,
+        "license_status": payload.license_status.value,
+        "tier": payload.tier.value if payload.tier else None,
+        "policy_key": policy_key,
+        "created_by": payload.created_by,
+    }
+
+
+def file_ingestion_agent_input_summary(*, task: ResearchTask, filename: str, content_length: int, created_by: str) -> dict:
+    return {
+        "action": "file_ingestion",
+        "task_id": str(task.task_id),
+        "filename": filename,
+        "extension": Path(filename).suffix.lower().lstrip(".") if filename else None,
+        "content_length": content_length,
+        "created_by": created_by,
+    }
+
+
+def source_ingestion_agent_output_summary(
+    source: Source,
+    artifact_ids: list,
+    *,
+    action: str,
+    duplicate_of_source_id: object | None = None,
+) -> dict:
+    return {
+        "action": action,
+        "source_id": str(source.source_id),
+        "source_type": source.source_type.value,
+        "source_name": source.source_name,
+        "status": source.status.value,
+        "license_status": source.license_status.value,
+        "tier": source.tier.value,
+        "artifact_count": len(artifact_ids),
+        "artifact_ids": [str(artifact_id) for artifact_id in artifact_ids],
+        "duplicate_of_source_id": str(duplicate_of_source_id) if duplicate_of_source_id else None,
+        "failure_reason": source.failure_reason,
+        "parser": source.source_metadata.get("parser"),
+        "text_length": source.source_metadata.get("text_length"),
+    }
 
 
 def normalize_url(url: str) -> str:

@@ -23,6 +23,7 @@ from app.models.operation_log import OperationLog
 from app.models.research_task import ResearchTask
 from app.models.source import Source
 from app.models.workspace_artifact import WorkspaceArtifact
+from app.services.agent_run_service import AgentRunService
 
 MAX_EVIDENCE_PER_SOURCE = 30
 EXTRACTOR_VERSION = "rule_based_v1"
@@ -146,6 +147,15 @@ class EvidenceService:
         task = self._get_ready_task(task_id)
         sources = self._select_ready_sources(task_id, source_ids)
         if not sources:
+            AgentRunService(self.session).record(
+                task=task,
+                agent_id="DataAnalyst",
+                input_summary=evidence_extraction_input_summary(task_id=task_id, source_ids=source_ids, force=force, created_by=created_by),
+                output_summary={"action": "evidence_extraction", "ready_source_count": 0},
+                status="failed",
+                failure_reason="暂无可抽取证据的可用来源，请先接入资料。",
+            )
+            self.session.commit()
             raise EvidenceExtractionError("暂无可抽取证据的可用来源，请先接入资料。", status_code=409)
 
         selected_source_ids = [source.source_id for source in sources]
@@ -208,6 +218,23 @@ class EvidenceService:
         self._update_evidence_pool(task, has_evidence=self._task_has_evidence(task_id))
         self._write_extraction_artifact(task, selected_source_ids, created, created_by, force, skipped_count, sources_without_text)
         self._write_operation_log(task, created_by, created, selected_source_ids, force, skipped_count, sources_without_text)
+        AgentRunService(self.session).record(
+            task=task,
+            agent_id="DataAnalyst",
+            input_summary=evidence_extraction_input_summary(task_id=task_id, source_ids=source_ids, force=force, created_by=created_by),
+            output_summary={
+                "action": "evidence_extraction",
+                "extractor_version": EXTRACTOR_VERSION,
+                "source_count": len(sources),
+                "selected_source_ids": [str(source_id) for source_id in selected_source_ids],
+                "created_count": len(created),
+                "skipped_count": skipped_count,
+                "sources_without_text": sources_without_text,
+                "has_evidence": self._task_has_evidence(task_id),
+            },
+            status="succeeded",
+            handoff_to="LeadWriter",
+        )
         self.session.commit()
 
         evidence = self.list_evidence(task_id)
@@ -347,6 +374,16 @@ class EvidenceService:
                 },
             )
         )
+
+
+def evidence_extraction_input_summary(*, task_id: UUID, source_ids: list[UUID] | None, force: bool, created_by: str) -> dict:
+    return {
+        "action": "evidence_extraction",
+        "task_id": str(task_id),
+        "source_ids": [str(source_id) for source_id in source_ids] if source_ids else None,
+        "force": force,
+        "created_by": created_by,
+    }
 
 
 def extract_candidates(parsed_text: str, *, source: Source, task: ResearchTask) -> list[EvidenceCandidate]:

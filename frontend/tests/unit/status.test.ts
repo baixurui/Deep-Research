@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  agentRunStatusBadgeClass,
+  agentRunStatusLabel,
   citationSupportStatusBadgeClass,
   citationSupportStatusLabel,
   evidenceStatusBadgeClass,
@@ -50,6 +52,12 @@ describe("taskStatusLabel", () => {
   it("identifies only waiting plans as needing confirmation", () => {
     expect(isPlanWaitingConfirmation("waiting_confirmation")).toBe(true);
     expect(isPlanWaitingConfirmation("confirmed")).toBe(false);
+  });
+
+  it("returns agent run labels and badge classes", () => {
+    expect(agentRunStatusLabel("succeeded")).toBe("成功");
+    expect(agentRunStatusLabel("failed")).toBe("失败");
+    expect(agentRunStatusBadgeClass("running")).toContain("indigo");
   });
 
   it("returns source status labels", () => {

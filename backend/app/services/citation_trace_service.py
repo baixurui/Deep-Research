@@ -17,6 +17,7 @@ from app.models.report_draft import ReportDraft
 from app.models.research_task import ResearchTask
 from app.models.source import Source
 from app.models.workspace_artifact import WorkspaceArtifact
+from app.services.agent_run_service import AgentRunService
 
 TRACE_GENERATOR_VERSION = "rule_based_citation_trace_v1"
 CITATION_MARKER_RE = re.compile(r"\[[Ee]\d+(?:\s*[,;，；、]\s*[Ee]?\d+)*\]|【[Ee]\d+(?:\s*[,;，；、]\s*[Ee]?\d+)*】")
@@ -71,6 +72,15 @@ class CitationTraceService:
         input_fingerprint = fingerprint_draft_inputs(draft)
         existing = self._load_traces(draft.draft_id)
         if existing and not force and all(item.trace_metadata.get("input_fingerprint") == input_fingerprint for item in existing):
+            AgentRunService(self.session).record(
+                task=task,
+                agent_id="LeadWriter",
+                input_summary=citation_trace_input_summary(task_id=task_id, draft_id=draft_id, force=force, created_by=created_by),
+                output_summary=citation_trace_output_summary(draft_id=draft.draft_id, traces=existing, created=False, artifact_id=None),
+                status="succeeded",
+                handoff_to="CriticMaster",
+            )
+            self.session.commit()
             return self._summary(task_id, draft.draft_id, existing, created=False)
 
         if existing:
@@ -90,6 +100,14 @@ class CitationTraceService:
 
         artifact = self._write_trace_artifact(task, draft, traces, created_by, input_fingerprint)
         self._write_operation_log(task, draft, traces, created_by, artifact)
+        AgentRunService(self.session).record(
+            task=task,
+            agent_id="LeadWriter",
+            input_summary=citation_trace_input_summary(task_id=task_id, draft_id=draft_id, force=force, created_by=created_by),
+            output_summary=citation_trace_output_summary(draft_id=draft.draft_id, traces=traces, created=True, artifact_id=artifact.artifact_id),
+            status="succeeded",
+            handoff_to="CriticMaster",
+        )
         self.session.commit()
 
         return self._summary(task_id, draft.draft_id, traces, created=True)
@@ -207,6 +225,34 @@ class CitationTraceService:
             direct_support_percent=summary["direct_support_percent"],
             traces=traces,
         )
+
+
+def citation_trace_input_summary(*, task_id: UUID, draft_id: UUID, force: bool, created_by: str) -> dict:
+    return {
+        "action": "citation_trace_generation",
+        "task_id": str(task_id),
+        "draft_id": str(draft_id),
+        "force": force,
+        "created_by": created_by,
+    }
+
+
+def citation_trace_output_summary(*, draft_id: UUID, traces: list[CitationTrace], created: bool, artifact_id: UUID | None) -> dict:
+    summary = summarize_traces(traces)
+    return {
+        "action": "citation_trace_generation",
+        "created": created,
+        "draft_id": str(draft_id),
+        "artifact_id": str(artifact_id) if artifact_id else None,
+        "citation_count": summary["citation_count"],
+        "claim_count": summary["claim_count"],
+        "citation_coverage_percent": summary["citation_coverage_percent"],
+        "direct_support_percent": summary["direct_support_percent"],
+        "weak_support_count": summary["weak_support_count"],
+        "missing_evidence_count": summary["missing_evidence_count"],
+        "source_unavailable_count": summary["source_unavailable_count"],
+        "generator_version": TRACE_GENERATOR_VERSION,
+    }
 
 
 def build_citation_traces(

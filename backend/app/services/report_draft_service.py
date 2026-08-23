@@ -17,6 +17,7 @@ from app.models.report_draft import ReportDraft
 from app.models.research_plan import ResearchPlan
 from app.models.research_task import ResearchTask
 from app.models.workspace_artifact import WorkspaceArtifact
+from app.services.agent_run_service import AgentRunService
 from app.services.source_ingestion_service import resolve_storage_root
 
 GENERATOR_VERSION = "rule_based_report_v1"
@@ -108,12 +109,39 @@ class ReportDraftService:
         evidence = self._load_evidence(task_id)
         if not evidence:
             self._mark_draft_pool(task, WorkspacePoolStatus.BLOCKED)
+            AgentRunService(self.session).record(
+                task=task,
+                agent_id="LeadWriter",
+                input_summary=draft_generation_input_summary(
+                    task_id=task_id,
+                    force=force,
+                    created_by=created_by,
+                    max_evidence_per_section=max_evidence_per_section,
+                ),
+                output_summary={"action": "report_draft_generation", "evidence_count": 0},
+                status="failed",
+                failure_reason="证据池为空，无法生成报告初稿，请先抽取证据。",
+            )
             self.session.commit()
             raise ReportDraftError("证据池为空，无法生成报告初稿，请先抽取证据。", status_code=409)
 
         evidence_fingerprint = fingerprint_evidence(evidence)
         latest = self._latest_draft(task_id)
         if latest is not None and not force and latest.draft_metadata.get("evidence_fingerprint") == evidence_fingerprint:
+            AgentRunService(self.session).record(
+                task=task,
+                agent_id="LeadWriter",
+                input_summary=draft_generation_input_summary(
+                    task_id=task_id,
+                    force=force,
+                    created_by=created_by,
+                    max_evidence_per_section=max_evidence_per_section,
+                ),
+                output_summary=draft_generation_output_summary(latest, created=False, evidence_count=len(evidence), chart_artifact_ids=[]),
+                status="succeeded",
+                handoff_to="CriticMaster",
+            )
+            self.session.commit()
             return self._summary(task_id, latest, created=False, evidence_count=len(evidence))
 
         version = self._next_version(task_id)
@@ -149,6 +177,39 @@ class ReportDraftService:
         self._mark_draft_pool(task, WorkspacePoolStatus.ACTIVE)
         self._mark_chart_pool(task, WorkspacePoolStatus.ACTIVE if chart_artifacts else WorkspacePoolStatus.BLOCKED)
         self._write_operation_log(task, draft, created_by, report_artifact, chart_artifacts)
+        AgentRunService(self.session).record(
+            task=task,
+            agent_id="LeadWriter",
+            input_summary=draft_generation_input_summary(
+                task_id=task_id,
+                force=force,
+                created_by=created_by,
+                max_evidence_per_section=max_evidence_per_section,
+            ),
+            output_summary=draft_generation_output_summary(
+                draft,
+                created=True,
+                evidence_count=len(evidence),
+                chart_artifact_ids=[artifact.artifact_id for artifact in chart_artifacts],
+            )
+            | {"report_artifact_id": str(report_artifact.artifact_id)},
+            status="succeeded",
+            handoff_to="CriticMaster",
+        )
+        if chart_artifacts:
+            AgentRunService(self.session).record(
+                task=task,
+                agent_id="CodeWizard",
+                input_summary={"action": "chart_draft_generation", "draft_id": str(draft.draft_id), "draft_version": draft.version},
+                output_summary={
+                    "action": "chart_draft_generation",
+                    "chart_count": len(chart_artifacts),
+                    "chart_artifact_ids": [str(artifact.artifact_id) for artifact in chart_artifacts],
+                    "chart_types": [artifact.artifact_metadata.get("chart_type") for artifact in chart_artifacts],
+                },
+                status="succeeded",
+                handoff_to="CriticMaster",
+            )
         self.session.commit()
 
         return self._summary(task_id, draft, created=True, evidence_count=len(evidence))
@@ -291,6 +352,40 @@ class ReportDraftService:
             chart_count=len(draft.chart_suggestions),
             draft=draft,
         )
+
+
+def draft_generation_input_summary(*, task_id: UUID, force: bool, created_by: str, max_evidence_per_section: int) -> dict:
+    return {
+        "action": "report_draft_generation",
+        "task_id": str(task_id),
+        "force": force,
+        "created_by": created_by,
+        "max_evidence_per_section": max_evidence_per_section,
+    }
+
+
+def draft_generation_output_summary(
+    draft: ReportDraft,
+    *,
+    created: bool,
+    evidence_count: int,
+    chart_artifact_ids: list,
+) -> dict:
+    return {
+        "action": "report_draft_generation",
+        "created": created,
+        "draft_id": str(draft.draft_id),
+        "draft_version": draft.version,
+        "draft_status": draft.status.value,
+        "evidence_count": evidence_count,
+        "section_count": len(draft.sections),
+        "sections_ready_count": int(draft.coverage.get("sections_ready_count", 0)),
+        "sections_needing_evidence_count": int(draft.coverage.get("sections_needing_evidence_count", 0)),
+        "chart_count": len(draft.chart_suggestions),
+        "chart_artifact_ids": [str(artifact_id) for artifact_id in chart_artifact_ids],
+        "coverage_percent": draft.coverage.get("coverage_percent"),
+        "generator_version": GENERATOR_VERSION,
+    }
 
 
 def build_report_draft(task: ResearchTask, evidence: list[Evidence], *, version: int, max_evidence_per_section: int) -> dict:

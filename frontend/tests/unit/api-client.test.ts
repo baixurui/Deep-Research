@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildAgentRunsForTaskUrl,
   buildCitationTraceUrl,
   buildCitationsForDraftUrl,
   buildDraftForTaskUrl,
@@ -44,6 +45,10 @@ describe("api-client URL builders", () => {
 
   it("builds a latest plan URL for a research task", () => {
     expect(buildLatestPlanForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/plans/latest");
+  });
+
+  it("builds an agent run URL for a research task", () => {
+    expect(buildAgentRunsForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/agent-runs");
   });
 
   it("builds a source list URL for a research task", () => {

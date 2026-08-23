@@ -1,4 +1,5 @@
 import type {
+  AgentRun,
   CitationTrace,
   CitationTraceGenerateRequest,
   CitationTraceGenerationResult,
@@ -334,6 +335,10 @@ export function buildLatestPlanForTaskUrl(taskId: string): string {
   return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/plans/latest`;
 }
 
+export function buildAgentRunsForTaskUrl(taskId: string): string {
+  return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/agent-runs`;
+}
+
 export function buildSourcesForTaskUrl(taskId: string): string {
   return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/sources`;
 }
@@ -451,6 +456,10 @@ export function getSharedWorkspace(workspaceId: string): Promise<SharedWorkspace
 
 export function getSourcePolicy(): Promise<SourcePolicyRead> {
   return requestJson<SourcePolicyRead>(`${API_PREFIX}/source-policies`);
+}
+
+export function getAgentRunsForTask(taskId: string): Promise<AgentRun[]> {
+  return requestJson<AgentRun[]>(buildAgentRunsForTaskUrl(taskId));
 }
 
 export function getSourcesForTask(taskId: string): Promise<ResearchSource[]> {

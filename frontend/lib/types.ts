@@ -20,6 +20,8 @@ export type PlanStatus =
 
 export type ConfirmationAction = "confirm" | "modify" | "terminate";
 
+export type AgentRunStatus = "pending" | "running" | "succeeded" | "failed" | "cancelled";
+
 export type WorkspaceInitStatus = "pending" | "initializing" | "ready" | "failed";
 
 export type WorkspacePoolStatus = "empty" | "ready" | "active" | "blocked";
@@ -116,6 +118,19 @@ export interface PlanConfirmation {
   confirmed_by: string;
   next_status: TaskStatus | null;
   confirmed_at: string | null;
+}
+
+export interface AgentRun {
+  run_id: string;
+  task_id: string;
+  agent_id: string;
+  input_summary: Record<string, unknown>;
+  output_summary: Record<string, unknown>;
+  status: AgentRunStatus;
+  failure_reason: string | null;
+  handoff_to: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface SourceUrlCreateInput {

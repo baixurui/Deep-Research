@@ -31,6 +31,7 @@ from app.models.source_discovery import SourceDiscoveryCandidate, SourceDiscover
 from app.models.workspace_artifact import WorkspaceArtifact
 from app.schemas.source import SourceUrlCreate
 from app.schemas.source_discovery import SourceDiscoveryImportItem, SourceDiscoveryRequest
+from app.services.agent_run_service import AgentRunService
 from app.services.source_ingestion_service import IngestionResult, SourceIngestionError, SourceIngestionService, match_whitelist_policy, normalize_url, validate_public_url
 
 DISCOVERY_GENERATOR_VERSION = "bocha_source_discovery_v2"
@@ -246,6 +247,22 @@ class SourceDiscoveryService:
                     "generator_version": DISCOVERY_GENERATOR_VERSION,
                 },
             )
+            AgentRunService(self.session).record(
+                task=task,
+                agent_id="DeepScout",
+                input_summary=discovery_agent_input_summary(run),
+                output_summary={
+                    "action": "source_discovery",
+                    "discovery_run_id": str(run.run_id),
+                    "provider": run.provider.value,
+                    "status": run.status.value,
+                    "returned_count": run.returned_count,
+                    "failed_count": run.failed_count,
+                    "generator_version": DISCOVERY_GENERATOR_VERSION,
+                },
+                status="failed",
+                failure_reason=str(error),
+            )
             self.session.commit()
             raise
 
@@ -273,6 +290,23 @@ class SourceDiscoveryService:
                 "artifact_id": str(artifact.artifact_id),
                 "generator_version": DISCOVERY_GENERATOR_VERSION,
             },
+        )
+        AgentRunService(self.session).record(
+            task=task,
+            agent_id="DeepScout",
+            input_summary=discovery_agent_input_summary(run),
+            output_summary={
+                "action": "source_discovery",
+                "discovery_run_id": str(run.run_id),
+                "provider": run.provider.value,
+                "status": run.status.value,
+                "candidate_count": len(candidates),
+                "status_counts": candidate_status_counts(candidates),
+                "artifact_id": str(artifact.artifact_id),
+                "generator_version": DISCOVERY_GENERATOR_VERSION,
+            },
+            status="succeeded",
+            handoff_to="DataAnalyst",
         )
         self.session.commit()
         return DiscoveryResult(task_id=task.task_id, run=run, candidates=candidates)
@@ -370,6 +404,27 @@ class SourceDiscoveryService:
                 "duplicate_count": duplicate_count,
                 "failed_count": failed_count,
             },
+        )
+        AgentRunService(self.session).record(
+            task=task,
+            agent_id="DeepScout",
+            input_summary={
+                "action": "import_discovered_sources",
+                "candidate_count": len(items),
+                "candidate_ids": [str(item.candidate_id) for item in items],
+                "created_by": created_by,
+            },
+            output_summary={
+                "action": "import_discovered_sources",
+                "imported_count": imported_count,
+                "duplicate_count": duplicate_count,
+                "failed_count": failed_count,
+                "source_ids": [str(result.source.source_id) for result in results],
+                "candidate_status_counts": candidate_status_counts(candidates),
+            },
+            status="succeeded" if failed_count == 0 else "failed",
+            failure_reason="部分候选来源导入失败。" if failed_count else None,
+            handoff_to="DataAnalyst" if imported_count else None,
         )
         self.session.commit()
         return DiscoveryImportResult(
@@ -528,6 +583,25 @@ class SourceDiscoveryService:
                 details=details,
             )
         )
+
+
+def discovery_agent_input_summary(run: SourceDiscoveryRun) -> dict:
+    return {
+        "action": "source_discovery",
+        "task_id": str(run.task_id),
+        "provider": run.provider.value,
+        "query": run.query,
+        "freshness": run.freshness,
+        "requested_count": run.requested_count,
+        "summary_requested": run.run_metadata.get("summary_requested"),
+    }
+
+
+def candidate_status_counts(candidates: list[SourceDiscoveryCandidate]) -> dict[str, int]:
+    counts = {status.value: 0 for status in SourceDiscoveryCandidateStatus}
+    for candidate in candidates:
+        counts[candidate.status.value] = counts.get(candidate.status.value, 0) + 1
+    return {status: count for status, count in counts.items() if count > 0}
 
 
 def bocha_web_search(*, query: str, freshness: str | None, summary: bool, count: int) -> dict:

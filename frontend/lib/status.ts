@@ -1,4 +1,5 @@
 import type {
+  AgentRunStatus,
   CitationSupportStatus,
   EvidenceStatus,
   EvidenceType,
@@ -74,6 +75,22 @@ const planStatusBadgeClasses: Record<PlanStatus, string> = {
   terminated: "bg-slate-100 text-slate-500",
   needs_human_clarification: "bg-blue-50 text-blue-700",
   blocked_by_missing_input: "bg-orange-50 text-orange-700"
+};
+
+const agentRunStatusLabels: Record<AgentRunStatus, string> = {
+  pending: "待运行",
+  running: "运行中",
+  succeeded: "成功",
+  failed: "失败",
+  cancelled: "已取消"
+};
+
+const agentRunStatusBadgeClasses: Record<AgentRunStatus, string> = {
+  pending: "bg-slate-100 text-slate-600",
+  running: "bg-indigo-50 text-indigo-700",
+  succeeded: "bg-emerald-50 text-emerald-700",
+  failed: "bg-red-50 text-red-700",
+  cancelled: "bg-slate-100 text-slate-500"
 };
 
 const workspaceInitStatusLabels: Record<WorkspaceInitStatus, string> = {
@@ -275,6 +292,14 @@ export function planStatusBadgeClass(status: PlanStatus): string {
 
 export function isPlanWaitingConfirmation(status: PlanStatus): boolean {
   return status === "waiting_confirmation";
+}
+
+export function agentRunStatusLabel(status: AgentRunStatus): string {
+  return agentRunStatusLabels[status];
+}
+
+export function agentRunStatusBadgeClass(status: AgentRunStatus): string {
+  return agentRunStatusBadgeClasses[status];
 }
 
 export function workspaceInitStatusLabel(status: WorkspaceInitStatus): string {

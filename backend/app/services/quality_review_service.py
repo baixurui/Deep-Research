@@ -15,6 +15,7 @@ from app.models.report_draft import ReportDraft
 from app.models.research_task import ResearchTask
 from app.models.review_record import ReviewRecord
 from app.models.workspace_artifact import WorkspaceArtifact
+from app.services.agent_run_service import AgentRunService
 from app.services.citation_trace_service import CitationTraceService
 
 QUALITY_REVIEW_GENERATOR_VERSION = "rule_based_quality_gate_v1"
@@ -95,6 +96,22 @@ class QualityReviewService:
         input_fingerprint = fingerprint_review_inputs(draft, traces, thresholds)
         existing = self._latest_review(draft.draft_id)
         if existing and not force and existing.input_fingerprint == input_fingerprint:
+            AgentRunService(self.session).record(
+                task=task,
+                agent_id="CriticMaster",
+                input_summary=quality_review_input_summary(
+                    task_id=task_id,
+                    draft_id=draft_id,
+                    thresholds=thresholds,
+                    force=force,
+                    auto_trace=auto_trace,
+                    created_by=created_by,
+                ),
+                output_summary=quality_review_output_summary(existing, created=False, artifact_id=None),
+                status="succeeded",
+                handoff_to="HumanReviewer" if existing.status != QualityReviewStatus.PASSED else "LeadWriter",
+            )
+            self.session.commit()
             return QualityReviewRunSummary(task_id=task_id, draft_id=draft.draft_id, created=False, review=existing)
 
         review = build_quality_review(
@@ -111,6 +128,21 @@ class QualityReviewService:
         artifact = self._write_review_artifact(task, draft, review, created_by)
         self._write_operation_log(task, draft, review, created_by, artifact)
         update_review_pool_status(task.workspace, review.status)
+        AgentRunService(self.session).record(
+            task=task,
+            agent_id="CriticMaster",
+            input_summary=quality_review_input_summary(
+                task_id=task_id,
+                draft_id=draft_id,
+                thresholds=thresholds,
+                force=force,
+                auto_trace=auto_trace,
+                created_by=created_by,
+            ),
+            output_summary=quality_review_output_summary(review, created=True, artifact_id=artifact.artifact_id),
+            status="succeeded",
+            handoff_to="HumanReviewer" if review.status != QualityReviewStatus.PASSED else "LeadWriter",
+        )
         self.session.commit()
 
         return QualityReviewRunSummary(task_id=task_id, draft_id=draft.draft_id, created=True, review=review)
@@ -201,6 +233,43 @@ class QualityReviewService:
                 },
             )
         )
+
+
+def quality_review_input_summary(
+    *,
+    task_id: UUID,
+    draft_id: UUID,
+    thresholds: QualityReviewThresholds,
+    force: bool,
+    auto_trace: bool,
+    created_by: str,
+) -> dict:
+    return {
+        "action": "quality_review",
+        "task_id": str(task_id),
+        "draft_id": str(draft_id),
+        "thresholds": thresholds.as_dict(),
+        "force": force,
+        "auto_trace": auto_trace,
+        "created_by": created_by,
+    }
+
+
+def quality_review_output_summary(review: ReviewRecord, *, created: bool, artifact_id: UUID | None) -> dict:
+    return {
+        "action": "quality_review",
+        "created": created,
+        "review_id": str(review.review_id),
+        "artifact_id": str(artifact_id) if artifact_id else None,
+        "review_status": review.status.value,
+        "score": review.score,
+        "blocker_count": review.blocker_count,
+        "warning_count": review.warning_count,
+        "citation_coverage_percent": review.citation_coverage_percent,
+        "direct_support_percent": review.direct_support_percent,
+        "weak_support_percent": review.weak_support_percent,
+        "generator_version": QUALITY_REVIEW_GENERATOR_VERSION,
+    }
 
 
 def build_quality_review(
