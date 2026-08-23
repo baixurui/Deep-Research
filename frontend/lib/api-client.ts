@@ -34,6 +34,7 @@ import type {
   SourceDiscoveryRequest,
   SourceDiscoveryResult,
   SourceDiscoveryRun,
+  SourceDiscoverySuggestion,
   SourceBatchResult,
   SourceIngestionResult,
   SourcePolicyRead,
@@ -357,6 +358,10 @@ export function buildSourceDiscoveryCandidatesUrl(taskId: string): string {
   return `${buildSourcesForTaskUrl(taskId)}/discovery-candidates`;
 }
 
+export function buildSourceDiscoverySuggestionsUrl(taskId: string): string {
+  return `${buildSourcesForTaskUrl(taskId)}/discovery-suggestions`;
+}
+
 export function buildSourceDiscoverUrl(taskId: string): string {
   return `${buildSourcesForTaskUrl(taskId)}/discover`;
 }
@@ -492,6 +497,10 @@ export function getSourceDiscoveryCandidates(taskId: string): Promise<SourceDisc
   return requestJson<SourceDiscoveryCandidate[]>(buildSourceDiscoveryCandidatesUrl(taskId));
 }
 
+export function getSourceDiscoverySuggestions(taskId: string): Promise<SourceDiscoverySuggestion> {
+  return requestJson<SourceDiscoverySuggestion>(buildSourceDiscoverySuggestionsUrl(taskId));
+}
+
 export function getEvidenceForTask(
   taskId: string,
   filters?: { source_id?: string | null; status?: string | null; subject?: string | null }
@@ -606,7 +615,8 @@ export function importDiscoveredSources(taskId: string, payload: SourceDiscovery
         candidate_id: candidate.candidate_id,
         source_type: candidate.source_type ?? "url",
         license_status: candidate.license_status ?? null,
-        tier: candidate.tier ?? null
+        tier: candidate.tier ?? null,
+        quality_confirmed: candidate.quality_confirmed ?? false
       })),
       created_by: payload.created_by ?? "local-user"
     })

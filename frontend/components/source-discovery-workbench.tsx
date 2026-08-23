@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckSquare, Globe2, Loader2, Search, Square, WandSparkles } from "lucide-react";
+import { CheckSquare, Globe2, Loader2, Search, Sparkles, Square, WandSparkles } from "lucide-react";
 import type { FormEvent } from "react";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -12,7 +12,7 @@ import {
   sourceDiscoveryCandidateStatusLabel,
   sourceTierLabel
 } from "../lib/status";
-import type { ResearchSource, SourceDiscoveryCandidate, SourceDiscoveryRun } from "../lib/types";
+import type { ResearchSource, SourceDiscoveryCandidate, SourceDiscoveryRun, SourceDiscoverySuggestion } from "../lib/types";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -23,7 +23,17 @@ type SourceDiscoveryWorkbenchProps = {
   canDiscover: boolean;
   initialCandidates: SourceDiscoveryCandidate[];
   initialRuns: SourceDiscoveryRun[];
+  discoverySuggestion: SourceDiscoverySuggestion | null;
   onSourcesImported: (sources: ResearchSource[]) => void;
+};
+
+type CandidateTemplateMetadata = {
+  key?: string;
+  name?: string;
+  version?: string;
+  recommended_subjects: string[];
+  matched_subjects: string[];
+  matched_terms: string[];
 };
 
 type CandidateQualityMetadata = {
@@ -33,6 +43,10 @@ type CandidateQualityMetadata = {
   default_selected?: boolean;
   signals: string[];
   penalties: string[];
+  template?: CandidateTemplateMetadata | null;
+  template_relevance_score?: number;
+  matched_template_subjects: string[];
+  matched_template_terms: string[];
   original_rank?: number;
   reranked_rank?: number;
 };
@@ -45,8 +59,16 @@ const freshnessOptions = [
   { value: "oneDay", label: "一天内" }
 ] as const;
 
-export function SourceDiscoveryWorkbench({ taskId, canDiscover, initialCandidates, initialRuns, onSourcesImported }: SourceDiscoveryWorkbenchProps) {
+export function SourceDiscoveryWorkbench({
+  taskId,
+  canDiscover,
+  initialCandidates,
+  initialRuns,
+  discoverySuggestion,
+  onSourcesImported
+}: SourceDiscoveryWorkbenchProps) {
   const router = useRouter();
+  const [query, setQuery] = useState(discoverySuggestion?.suggested_query ?? "");
   const [candidates, setCandidates] = useState<SourceDiscoveryCandidate[]>(initialCandidates);
   const [runs, setRuns] = useState<SourceDiscoveryRun[]>(initialRuns);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(defaultSelectedCandidates(initialCandidates).map((candidate) => candidate.candidate_id)));
@@ -58,12 +80,14 @@ export function SourceDiscoveryWorkbench({ taskId, canDiscover, initialCandidate
   const selectable = useMemo(() => selectableCandidates(candidates), [candidates]);
   const selectedCandidates = selectable.filter((candidate) => selectedIds.has(candidate.candidate_id));
   const latestRun = runs[0] ?? null;
+  const recommendedSubjects = discoverySuggestion?.recommended_subjects ?? [];
+  const sourcePriorities = discoverySuggestion?.source_priorities ?? [];
 
   async function submitDiscovery(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
-    const query = readString(formData, "query");
-    if (!query) {
+    const submittedQuery = query.trim();
+    if (!submittedQuery) {
       setErrorMessage("请输入搜索词。");
       return;
     }
@@ -73,7 +97,7 @@ export function SourceDiscoveryWorkbench({ taskId, canDiscover, initialCandidate
     setErrorMessage(null);
     try {
       const result = await discoverSources(taskId, {
-        query,
+        query: submittedQuery,
         freshness: readFreshness(formData),
         count: readCount(formData),
         summary: formData.get("summary") === "on",
@@ -155,6 +179,7 @@ export function SourceDiscoveryWorkbench({ taskId, canDiscover, initialCandidate
           <h2 className="text-sm font-semibold text-slate-900">博查资料发现</h2>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <Badge className="bg-indigo-50 text-indigo-700">候选 {candidates.length}</Badge>
+            {discoverySuggestion && <Badge className="bg-cyan-50 text-cyan-700">{discoverySuggestion.template_name}</Badge>}
             {latestRun && <Badge className="bg-slate-100 text-slate-600">最近 {new Date(latestRun.created_at).toLocaleString("zh-CN")}</Badge>}
           </div>
         </div>
@@ -166,9 +191,50 @@ export function SourceDiscoveryWorkbench({ taskId, canDiscover, initialCandidate
 
       <div className="grid gap-5 px-5 py-5 xl:grid-cols-[minmax(0,360px)_1fr]">
         <form className="space-y-4" onSubmit={submitDiscovery}>
+          {discoverySuggestion && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-slate-500">模板主题</span>
+                {recommendedSubjects.slice(0, 7).map((subject) => (
+                  <Badge key={subject} className="bg-slate-100 text-slate-600">
+                    {subject}
+                  </Badge>
+                ))}
+              </div>
+              {sourcePriorities.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-medium text-slate-500">优先来源</span>
+                  {sourcePriorities.slice(0, 3).map((priority) => (
+                    <Badge key={priority} className="bg-emerald-50 text-emerald-700">
+                      {priority}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="max-w-full gap-2"
+                disabled={busy || !canDiscover}
+                onClick={() => setQuery(discoverySuggestion.suggested_query)}
+              >
+                <Sparkles className="size-4 shrink-0" />
+                使用模板建议词
+              </Button>
+            </div>
+          )}
           <label className="block space-y-2">
             <span className="text-sm font-medium text-slate-700">搜索词</span>
-            <Textarea name="query" rows={4} placeholder="例：新能源汽车 2025 市场规模 政策 竞争格局" required disabled={busy || !canDiscover} />
+            <Textarea
+              name="query"
+              rows={4}
+              placeholder={discoverySuggestion?.suggested_query ?? "例：新能源汽车 2025 市场规模 政策 竞争格局"}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              required
+              disabled={busy || !canDiscover}
+            />
           </label>
           <div className="grid grid-cols-2 gap-3">
             <label className="block space-y-2">
@@ -242,6 +308,7 @@ function CandidateList({
           const checked = selectedIds.has(candidate.candidate_id);
           const quality = readCandidateQuality(candidate);
           const importPolicy = candidateImportPolicy(candidate);
+          const matchedTemplateSubjects = readMatchedTemplateSubjects(quality);
           return (
             <article key={candidate.candidate_id} className="grid gap-3 px-4 py-4 sm:grid-cols-[32px_minmax(0,1fr)]">
               <button
@@ -261,6 +328,14 @@ function CandidateList({
                   {quality?.label && <Badge className="bg-emerald-50 text-emerald-700">{quality.label}</Badge>}
                   {importPolicy === "recommended" && <Badge className="bg-blue-50 text-blue-700">默认推荐</Badge>}
                   {importPolicy === "manual_review" && <Badge className="bg-amber-50 text-amber-700">需人工确认</Badge>}
+                  {typeof quality?.template_relevance_score === "number" && quality.template_relevance_score > 0 && (
+                    <Badge className="bg-cyan-50 text-cyan-700">模板匹配 +{quality.template_relevance_score}</Badge>
+                  )}
+                  {matchedTemplateSubjects.slice(0, 2).map((subject) => (
+                    <Badge key={subject} className="bg-slate-100 text-slate-600">
+                      {subject}
+                    </Badge>
+                  ))}
                   <span className="text-xs text-slate-400">评分 {candidate.score}</span>
                   {typeof quality?.original_rank === "number" && quality.original_rank !== candidate.rank && (
                     <span className="text-xs text-slate-400">原始排名 {quality.original_rank}</span>
@@ -337,8 +412,33 @@ function readCandidateQuality(candidate: SourceDiscoveryCandidate): CandidateQua
     default_selected: readOptionalBoolean(quality.default_selected),
     signals: readStringArray(quality.signals),
     penalties: readStringArray(quality.penalties),
+    template: readCandidateTemplateMetadata(quality.template),
+    template_relevance_score: readOptionalNumber(quality.template_relevance_score),
+    matched_template_subjects: readStringArray(quality.matched_template_subjects),
+    matched_template_terms: readStringArray(quality.matched_template_terms),
     original_rank: readOptionalNumber(quality.original_rank),
     reranked_rank: readOptionalNumber(quality.reranked_rank)
+  };
+}
+
+function readMatchedTemplateSubjects(quality: CandidateQualityMetadata | null): string[] {
+  if (!quality) {
+    return [];
+  }
+  return quality.matched_template_subjects.length > 0 ? quality.matched_template_subjects : (quality.template?.matched_subjects ?? []);
+}
+
+function readCandidateTemplateMetadata(value: unknown): CandidateTemplateMetadata | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  return {
+    key: readOptionalString(value.key),
+    name: readOptionalString(value.name),
+    version: readOptionalString(value.version),
+    recommended_subjects: readStringArray(value.recommended_subjects),
+    matched_subjects: readStringArray(value.matched_subjects),
+    matched_terms: readStringArray(value.matched_terms)
   };
 }
 

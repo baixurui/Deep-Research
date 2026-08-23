@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import type { ResearchSource, SourceDiscoveryCandidate, SourceDiscoveryRun, SourcePolicyRead } from "../lib/types";
+import type { ResearchSource, SourceDiscoveryCandidate, SourceDiscoveryRun, SourceDiscoverySuggestion, SourcePolicyRead } from "../lib/types";
 import { SourceDiscoveryWorkbench } from "./source-discovery-workbench";
 import { SourceIngestionWorkbench } from "./source-ingestion-workbench";
 
@@ -13,6 +13,7 @@ type SourceWorkspaceProps = {
   policy: SourcePolicyRead;
   initialDiscoveryCandidates: SourceDiscoveryCandidate[];
   initialDiscoveryRuns: SourceDiscoveryRun[];
+  discoverySuggestion: SourceDiscoverySuggestion | null;
 };
 
 export function SourceWorkspace({
@@ -21,7 +22,8 @@ export function SourceWorkspace({
   initialSources,
   policy,
   initialDiscoveryCandidates,
-  initialDiscoveryRuns
+  initialDiscoveryRuns,
+  discoverySuggestion
 }: SourceWorkspaceProps) {
   const [sources, setSources] = useState<ResearchSource[]>(initialSources);
 
@@ -36,6 +38,7 @@ export function SourceWorkspace({
         canDiscover={canIngest}
         initialCandidates={initialDiscoveryCandidates}
         initialRuns={initialDiscoveryRuns}
+        discoverySuggestion={discoverySuggestion}
         onSourcesImported={mergeImportedSources}
       />
       <SourceIngestionWorkbench taskId={taskId} canIngest={canIngest} initialSources={sources} policy={policy} onSourcesChanged={setSources} />

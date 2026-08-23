@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   buildAgentRunsForTaskUrl,
@@ -30,11 +30,17 @@ import {
   buildSourceDiscoverUrl,
   buildSourceDiscoveryCandidatesUrl,
   buildSourceDiscoveryRunsUrl,
+  buildSourceDiscoverySuggestionsUrl,
   buildSourcesForTaskUrl,
   buildTasksUrl,
   buildTaskUrl,
+  importDiscoveredSources,
   translateApiErrorMessage
 } from "../../lib/api-client";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("api-client URL builders", () => {
   it("builds a research task URL", () => {
@@ -62,6 +68,7 @@ describe("api-client URL builders", () => {
     expect(buildSourcesForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/sources");
     expect(buildSourceDiscoveryRunsUrl("task_001")).toBe("/api/v1/research-tasks/task_001/sources/discovery-runs");
     expect(buildSourceDiscoveryCandidatesUrl("task_001")).toBe("/api/v1/research-tasks/task_001/sources/discovery-candidates");
+    expect(buildSourceDiscoverySuggestionsUrl("task_001")).toBe("/api/v1/research-tasks/task_001/sources/discovery-suggestions");
     expect(buildSourceDiscoverUrl("task_001")).toBe("/api/v1/research-tasks/task_001/sources/discover");
     expect(buildImportDiscoveredSourcesUrl("task_001")).toBe("/api/v1/research-tasks/task_001/sources/import-discovered");
   });
@@ -103,6 +110,37 @@ describe("api-client URL builders", () => {
     expect(buildExportsForDraftUrl("task_001", "draft_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/exports");
     expect(buildLatestExportForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/exports/latest");
     expect(buildExportDownloadUrl("task_001", "export_001")).toBe("/api/v1/research-tasks/task_001/exports/export_001/download");
+  });
+});
+
+describe("source discovery API payloads", () => {
+  it("passes manual quality confirmation when importing discovered sources", async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(JSON.stringify({ task_id: "task_001", imported_count: 0, duplicate_count: 0, failed_count: 0, results: [], candidates: [] }), {
+        status: 201,
+        headers: { "Content-Type": "application/json" }
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await importDiscoveredSources("task_001", {
+      candidates: [
+        {
+          candidate_id: "candidate_001",
+          source_type: "url",
+          license_status: "public",
+          tier: "tier_3",
+          quality_confirmed: true
+        }
+      ],
+      created_by: "user-1"
+    });
+
+    const requestBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(requestBody.candidates[0]).toMatchObject({
+      candidate_id: "candidate_001",
+      quality_confirmed: true
+    });
   });
 });
 

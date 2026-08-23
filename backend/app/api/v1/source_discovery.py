@@ -15,8 +15,9 @@ from app.schemas.source_discovery import (
     SourceDiscoveryRequest,
     SourceDiscoveryResult,
     SourceDiscoveryRunRead,
+    SourceDiscoverySuggestionRead,
 )
-from app.services.source_discovery_service import DiscoveryImportResult, DiscoveryResult, SourceDiscoveryError, SourceDiscoveryService
+from app.services.source_discovery_service import DiscoveryImportResult, DiscoveryResult, SourceDiscoveryError, SourceDiscoveryService, TemplateDiscoveryContext
 
 router = APIRouter()
 
@@ -31,6 +32,12 @@ def list_source_discovery_runs(task_id: UUID, db: Session = Depends(get_db)) -> 
 def list_source_discovery_candidates(task_id: UUID, db: Session = Depends(get_db)) -> list[SourceDiscoveryCandidateRead]:
     candidates = run_source_discovery(lambda: SourceDiscoveryService(db).list_candidates(task_id))
     return [serialize_candidate(candidate) for candidate in candidates]
+
+
+@router.get("/research-tasks/{task_id}/sources/discovery-suggestions", response_model=SourceDiscoverySuggestionRead)
+def get_source_discovery_suggestions(task_id: UUID, db: Session = Depends(get_db)) -> SourceDiscoverySuggestionRead:
+    context = run_source_discovery(lambda: SourceDiscoveryService(db).get_discovery_suggestion(task_id))
+    return serialize_discovery_suggestion(task_id, context)
 
 
 @router.post("/research-tasks/{task_id}/sources/discover", response_model=SourceDiscoveryResult, status_code=status.HTTP_201_CREATED)
@@ -88,3 +95,20 @@ def serialize_run(run: SourceDiscoveryRun) -> SourceDiscoveryRunRead:
 
 def serialize_candidate(candidate: SourceDiscoveryCandidate) -> SourceDiscoveryCandidateRead:
     return SourceDiscoveryCandidateRead.model_validate(candidate)
+
+
+def serialize_discovery_suggestion(task_id: UUID, context: TemplateDiscoveryContext) -> SourceDiscoverySuggestionRead:
+    return SourceDiscoverySuggestionRead(
+        task_id=task_id,
+        report_template=context.template_key,
+        template_name=context.template_name,
+        template_version=context.template_version,
+        suggested_query=context.suggested_query,
+        query_examples=list(context.query_examples),
+        recommended_subjects=list(context.recommended_subjects),
+        template_terms=list(context.template_terms),
+        source_priorities=list(context.source_priorities),
+        boost_domains=list(context.boost_domains),
+        boost_queries=list(context.boost_queries),
+        search_focus=context.search_focus,
+    )

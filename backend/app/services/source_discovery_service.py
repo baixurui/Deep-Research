@@ -14,6 +14,7 @@ from app.core.config import settings
 from app.models.enums import (
     LicenseStatus,
     PlanStatus,
+    ReportTemplateKey,
     SourceDiscoveryCandidateStatus,
     SourceDiscoveryProvider,
     SourceDiscoveryRunStatus,
@@ -32,6 +33,7 @@ from app.models.workspace_artifact import WorkspaceArtifact
 from app.schemas.source import SourceUrlCreate
 from app.schemas.source_discovery import SourceDiscoveryImportItem, SourceDiscoveryRequest
 from app.services.agent_run_service import AgentRunService
+from app.services.report_template_catalog import ReportTemplateDefinition, get_report_template
 from app.services.source_ingestion_service import IngestionResult, SourceIngestionError, SourceIngestionService, match_whitelist_policy, normalize_url, validate_public_url
 
 DISCOVERY_GENERATOR_VERSION = "bocha_source_discovery_v2"
@@ -66,6 +68,21 @@ class LowQualityDomainRule:
     penalty: int
 
 
+@dataclass(frozen=True)
+class TemplateDiscoveryContext:
+    template_key: ReportTemplateKey
+    template_name: str
+    template_version: str
+    recommended_subjects: tuple[str, ...]
+    template_terms: tuple[str, ...]
+    suggested_query: str
+    query_examples: tuple[str, ...]
+    source_priorities: tuple[str, ...]
+    boost_domains: tuple[str, ...]
+    boost_queries: tuple[str, ...]
+    search_focus: str
+
+
 TRUSTED_DOMAIN_RULES: tuple[DomainTrustRule, ...] = (
     DomainTrustRule("csrc.gov.cn", "official", "\u5b98\u65b9/\u76d1\u7ba1\u6765\u6e90", SourceTier.TIER_1, 45),
     DomainTrustRule("samr.gov.cn", "official", "\u5b98\u65b9/\u76d1\u7ba1\u6765\u6e90", SourceTier.TIER_1, 45),
@@ -78,6 +95,9 @@ TRUSTED_DOMAIN_RULES: tuple[DomainTrustRule, ...] = (
     DomainTrustRule("cpcaauto.com", "industry_association", "\u884c\u4e1a\u534f\u4f1a/\u4ea7\u4e1a\u7ec4\u7ec7", SourceTier.TIER_1, 38),
     DomainTrustRule("china-ev100.com", "research_institute", "\u4ea7\u4e1a\u7814\u7a76\u673a\u6784", SourceTier.TIER_2, 28),
     DomainTrustRule("hkexnews.hk", "exchange_filing", "\u4ea4\u6613\u6240/\u516c\u544a\u6765\u6e90", SourceTier.TIER_1, 42),
+    DomainTrustRule("sse.com.cn", "exchange_filing", "\u4ea4\u6613\u6240/\u516c\u544a\u6765\u6e90", SourceTier.TIER_1, 42),
+    DomainTrustRule("szse.cn", "exchange_filing", "\u4ea4\u6613\u6240/\u516c\u544a\u6765\u6e90", SourceTier.TIER_1, 42),
+    DomainTrustRule("cninfo.com.cn", "exchange_filing", "\u4ea4\u6613\u6240/\u516c\u544a\u6765\u6e90", SourceTier.TIER_1, 40),
 )
 LOW_QUALITY_DOMAIN_RULES: tuple[LowQualityDomainRule, ...] = (
     LowQualityDomainRule("book118.com", "low_quality_repository", "\u6587\u5e93/\u4e0b\u8f7d\u7ad9\u6765\u6e90", 55),
@@ -110,6 +130,61 @@ TRUSTED_SITE_KEYWORDS = (
     "regulatory",
 )
 TRUSTED_BOOST_DOMAINS = ("miit.gov.cn", "stats.gov.cn", "caam.org.cn", "cpcaauto.com", "ndrc.gov.cn", "gov.cn")
+TEMPLATE_DISCOVERY_TERMS: dict[ReportTemplateKey, tuple[str, ...]] = {
+    ReportTemplateKey.INDUSTRY_ENTRY: (
+        "市场规模",
+        "增长趋势",
+        "竞争格局",
+        "政策监管",
+        "产业链",
+        "基础设施",
+        "用户需求",
+        "进入机会",
+    ),
+    ReportTemplateKey.COMPETITIVE_SCAN: (
+        "竞品",
+        "竞争格局",
+        "玩家",
+        "市场份额",
+        "产品对比",
+        "商业模式",
+        "渠道",
+        "用户需求",
+        "财务经营",
+    ),
+    ReportTemplateKey.POLICY_IMPACT: (
+        "政策",
+        "监管",
+        "合规",
+        "标准",
+        "通知",
+        "规划",
+        "影响",
+        "风险",
+        "准入",
+    ),
+}
+SUBJECT_DISCOVERY_TERMS: dict[str, tuple[str, ...]] = {
+    "市场规模": ("市场规模", "销售额", "销量", "渗透率", "装机量", "保有量", "产量"),
+    "增长趋势": ("增长趋势", "同比", "增速", "CAGR", "预测", "趋势"),
+    "竞争格局": ("竞争格局", "玩家", "市场份额", "市占率", "集中度", "排名", "竞品"),
+    "政策监管": ("政策监管", "政策", "监管", "合规", "标准", "通知", "规划", "准入"),
+    "基础设施": ("基础设施", "产业链", "供应链", "渠道", "生态", "配套"),
+    "用户需求": ("用户需求", "用户画像", "需求", "客群", "满意度", "使用场景"),
+    "财务经营": ("财务经营", "收入", "利润", "毛利率", "价格", "商业模式", "经营指标"),
+    "综合事实": ("综合事实", "事件", "案例", "背景", "现状"),
+}
+TEMPLATE_BOOST_DOMAINS: dict[ReportTemplateKey, tuple[str, ...]] = {
+    ReportTemplateKey.INDUSTRY_ENTRY: ("miit.gov.cn", "stats.gov.cn", "caam.org.cn", "cpcaauto.com"),
+    ReportTemplateKey.COMPETITIVE_SCAN: ("cninfo.com.cn", "sse.com.cn", "szse.cn", "hkexnews.hk"),
+    ReportTemplateKey.POLICY_IMPACT: ("miit.gov.cn", "ndrc.gov.cn", "samr.gov.cn", "gov.cn"),
+}
+TEMPLATE_SOURCE_PRIORITIES: dict[ReportTemplateKey, tuple[str, ...]] = {
+    ReportTemplateKey.INDUSTRY_ENTRY: ("统计部门与政府公开数据", "行业协会与产业组织", "监管政策与基础设施资料"),
+    ReportTemplateKey.COMPETITIVE_SCAN: ("交易所公告与公司披露", "行业协会玩家数据", "产品能力、渠道和用户需求资料"),
+    ReportTemplateKey.POLICY_IMPACT: ("政策发布机关与监管部门", "国家标准、规划和通知", "政策影响相关行业协会与公开统计"),
+}
+MAX_TEMPLATE_BOOST_QUERIES = 4
 CANDIDATE_STATUS_SORT_PRIORITY = {
     SourceDiscoveryCandidateStatus.IMPORTED: 0,
     SourceDiscoveryCandidateStatus.CANDIDATE: 0,
@@ -147,6 +222,13 @@ class CandidateQualityAssessment:
     status: SourceDiscoveryCandidateStatus
     import_error: str | None
     metadata: dict
+
+
+@dataclass(frozen=True)
+class TemplateRelevanceAssessment:
+    score: int
+    matched_subjects: tuple[str, ...]
+    matched_terms: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -191,8 +273,13 @@ class SourceDiscoveryService:
         )
         return sort_stored_candidates(candidates)
 
+    def get_discovery_suggestion(self, task_id: UUID) -> TemplateDiscoveryContext:
+        task = self._get_task(task_id)
+        return build_template_discovery_context(task)
+
     def discover(self, task_id: UUID, payload: SourceDiscoveryRequest) -> DiscoveryResult:
         task = self._get_ready_task(task_id)
+        template_context = build_template_discovery_context(task, query=payload.query)
         run = SourceDiscoveryRun(
             workspace=task.workspace,
             task=task,
@@ -210,6 +297,16 @@ class SourceDiscoveryService:
                 "generator_version": DISCOVERY_GENERATOR_VERSION,
                 "summary_requested": payload.summary,
                 "provider_endpoint": "bocha_web_search",
+                "report_template": template_context.template_key.value,
+                "template_name": template_context.template_name,
+                "template_version": template_context.template_version,
+                "template_suggested_query": template_context.suggested_query,
+                "template_terms": list(template_context.template_terms),
+                "recommended_subjects": list(template_context.recommended_subjects),
+                "source_priorities": list(template_context.source_priorities),
+                "boost_domains": list(template_context.boost_domains),
+                "boost_queries": list(template_context.boost_queries),
+                "search_focus": template_context.search_focus,
             },
             created_by=payload.created_by,
         )
@@ -222,8 +319,9 @@ class SourceDiscoveryService:
                 freshness=payload.freshness,
                 summary=payload.summary,
                 count=payload.count,
+                template_context=template_context,
             )
-            candidate_inputs = parse_bocha_candidates(response, query=payload.query)[: payload.count]
+            candidate_inputs = parse_bocha_candidates(response, query=payload.query, template_context=template_context)[: payload.count]
         except SourceDiscoveryError as error:
             run.status = SourceDiscoveryRunStatus.FAILED
             run.failed_count = 1
@@ -245,6 +343,8 @@ class SourceDiscoveryService:
                     "query": run.query,
                     "failure_reason": str(error),
                     "generator_version": DISCOVERY_GENERATOR_VERSION,
+                    "report_template": template_context.template_key.value,
+                    "template_name": template_context.template_name,
                 },
             )
             AgentRunService(self.session).record(
@@ -259,6 +359,8 @@ class SourceDiscoveryService:
                     "returned_count": run.returned_count,
                     "failed_count": run.failed_count,
                     "generator_version": DISCOVERY_GENERATOR_VERSION,
+                    "report_template": template_context.template_key.value,
+                    "template_name": template_context.template_name,
                 },
                 status="failed",
                 failure_reason=str(error),
@@ -289,6 +391,8 @@ class SourceDiscoveryService:
                 "candidate_count": len(candidates),
                 "artifact_id": str(artifact.artifact_id),
                 "generator_version": DISCOVERY_GENERATOR_VERSION,
+                "report_template": template_context.template_key.value,
+                "template_name": template_context.template_name,
             },
         )
         AgentRunService(self.session).record(
@@ -304,6 +408,8 @@ class SourceDiscoveryService:
                 "status_counts": candidate_status_counts(candidates),
                 "artifact_id": str(artifact.artifact_id),
                 "generator_version": DISCOVERY_GENERATOR_VERSION,
+                "report_template": template_context.template_key.value,
+                "template_name": template_context.template_name,
             },
             status="succeeded",
             handoff_to="DataAnalyst",
@@ -566,6 +672,10 @@ class SourceDiscoveryService:
                 "candidate_count": len(candidates),
                 "candidate_ids": [str(candidate.candidate_id) for candidate in candidates],
                 "generator_version": DISCOVERY_GENERATOR_VERSION,
+                "report_template": run.run_metadata.get("report_template"),
+                "template_name": run.run_metadata.get("template_name"),
+                "recommended_subjects": run.run_metadata.get("recommended_subjects"),
+                "boost_queries": run.run_metadata.get("boost_queries"),
             },
         )
         self.session.add(artifact)
@@ -594,6 +704,10 @@ def discovery_agent_input_summary(run: SourceDiscoveryRun) -> dict:
         "freshness": run.freshness,
         "requested_count": run.requested_count,
         "summary_requested": run.run_metadata.get("summary_requested"),
+        "report_template": run.run_metadata.get("report_template"),
+        "template_name": run.run_metadata.get("template_name"),
+        "recommended_subjects": run.run_metadata.get("recommended_subjects"),
+        "boost_queries": run.run_metadata.get("boost_queries"),
     }
 
 
@@ -602,6 +716,96 @@ def candidate_status_counts(candidates: list[SourceDiscoveryCandidate]) -> dict[
     for candidate in candidates:
         counts[candidate.status.value] = counts.get(candidate.status.value, 0) + 1
     return {status: count for status, count in counts.items() if count > 0}
+
+
+def build_template_discovery_context(task: ResearchTask, *, query: str | None = None) -> TemplateDiscoveryContext:
+    template = get_report_template(task.report_template)
+    template_terms = build_template_terms(template)
+    suggested_query = build_template_suggested_query(task, template, template_terms)
+    effective_query = query.strip() if query and query.strip() else suggested_query
+    boost_domains = build_template_boost_domains(template.key)
+    return TemplateDiscoveryContext(
+        template_key=template.key,
+        template_name=template.name,
+        template_version=template.version,
+        recommended_subjects=template.recommended_subjects,
+        template_terms=template_terms,
+        suggested_query=suggested_query,
+        query_examples=build_template_query_examples(task, template, template_terms, suggested_query),
+        source_priorities=TEMPLATE_SOURCE_PRIORITIES.get(template.key, TEMPLATE_SOURCE_PRIORITIES[ReportTemplateKey.INDUSTRY_ENTRY]),
+        boost_domains=boost_domains,
+        boost_queries=tuple(build_template_boost_queries(effective_query, template_terms=template_terms, boost_domains=boost_domains)),
+        search_focus=build_template_search_focus(template),
+    )
+
+
+def build_template_terms(template: ReportTemplateDefinition) -> tuple[str, ...]:
+    terms: list[str] = []
+    terms.extend(template.recommended_subjects)
+    terms.extend(TEMPLATE_DISCOVERY_TERMS.get(template.key, ()))
+    for subject in template.recommended_subjects:
+        terms.extend(SUBJECT_DISCOVERY_TERMS.get(subject, ()))
+    return tuple(unique_preserve_order(term for term in terms if term.strip()))[:28]
+
+
+def build_template_suggested_query(task: ResearchTask, template: ReportTemplateDefinition, template_terms: tuple[str, ...]) -> str:
+    query_parts = [
+        task.industry_name,
+        task.region,
+        task.time_range,
+        *template.recommended_subjects[:4],
+        *terms_missing_from_query(" ".join(template.recommended_subjects[:4]), template_terms)[:3],
+    ]
+    return trim_search_query(" ".join(unique_preserve_order(part for part in query_parts if part.strip())))
+
+
+def build_template_query_examples(
+    task: ResearchTask,
+    template: ReportTemplateDefinition,
+    template_terms: tuple[str, ...],
+    suggested_query: str,
+) -> tuple[str, ...]:
+    priority = TEMPLATE_SOURCE_PRIORITIES.get(template.key, TEMPLATE_SOURCE_PRIORITIES[ReportTemplateKey.INDUSTRY_ENTRY])[0]
+    examples = [
+        suggested_query,
+        trim_search_query(" ".join(unique_preserve_order([task.industry_name, task.region, task.time_range, *template_terms[:4]]))),
+        trim_search_query(" ".join(unique_preserve_order([task.industry_name, task.region, priority, *template.recommended_subjects[:2]]))),
+    ]
+    return tuple(unique_preserve_order(example for example in examples if example.strip()))
+
+
+def build_template_search_focus(template: ReportTemplateDefinition) -> str:
+    return "、".join(template.recommended_subjects[:4])
+
+
+def build_template_boost_domains(template_key: ReportTemplateKey) -> tuple[str, ...]:
+    template_domains = TEMPLATE_BOOST_DOMAINS.get(template_key, ())
+    return tuple(unique_preserve_order([*template_domains, *TRUSTED_BOOST_DOMAINS]))[:MAX_TEMPLATE_BOOST_QUERIES]
+
+
+def build_template_boost_queries(query: str, *, template_terms: tuple[str, ...], boost_domains: tuple[str, ...]) -> list[str]:
+    lowered = query.lower()
+    if "site:" in lowered:
+        return []
+    suffix_terms = terms_missing_from_query(query, template_terms)[:3]
+    boosted_query = trim_search_query(" ".join(unique_preserve_order([query, *suffix_terms])))
+    return [f"site:{domain} {boosted_query}" for domain in boost_domains]
+
+
+def template_discovery_metadata(context: TemplateDiscoveryContext) -> dict:
+    return {
+        "report_template": context.template_key.value,
+        "template_name": context.template_name,
+        "template_version": context.template_version,
+        "recommended_subjects": list(context.recommended_subjects),
+        "template_terms": list(context.template_terms),
+        "suggested_query": context.suggested_query,
+        "query_examples": list(context.query_examples),
+        "source_priorities": list(context.source_priorities),
+        "boost_domains": list(context.boost_domains),
+        "boost_queries": list(context.boost_queries),
+        "search_focus": context.search_focus,
+    }
 
 
 def bocha_web_search(*, query: str, freshness: str | None, summary: bool, count: int) -> dict:
@@ -632,7 +836,14 @@ def bocha_web_search(*, query: str, freshness: str | None, summary: bool, count:
     return body
 
 
-def bocha_discovery_search(*, query: str, freshness: str | None, summary: bool, count: int) -> dict:
+def bocha_discovery_search(
+    *,
+    query: str,
+    freshness: str | None,
+    summary: bool,
+    count: int,
+    template_context: TemplateDiscoveryContext | None = None,
+) -> dict:
     responses = [
         {
             "kind": "main",
@@ -642,18 +853,18 @@ def bocha_discovery_search(*, query: str, freshness: str | None, summary: bool, 
     ]
     failures: list[dict] = []
     boost_count = max(1, min(3, count // 2))
-    for boost_query in build_trusted_boost_queries(query):
+    for boost_query in build_discovery_boost_queries(query, template_context=template_context):
         try:
             responses.append(
                 {
-                    "kind": "trusted_domain_boost",
+                    "kind": "template_trusted_domain_boost" if template_context is not None else "trusted_domain_boost",
                     "query": boost_query,
                     "response": bocha_web_search(query=boost_query, freshness=freshness, summary=summary, count=boost_count),
                 }
             )
         except SourceDiscoveryError as error:
             failures.append({"query": boost_query, "error": str(error), "status_code": error.status_code})
-    return merge_bocha_discovery_responses(responses, failures)
+    return merge_bocha_discovery_responses(responses, failures, template_context=template_context)
 
 
 def build_trusted_boost_queries(query: str) -> list[str]:
@@ -663,7 +874,18 @@ def build_trusted_boost_queries(query: str) -> list[str]:
     return [f"site:{domain} {query}" for domain in TRUSTED_BOOST_DOMAINS]
 
 
-def merge_bocha_discovery_responses(responses: list[dict], failures: list[dict]) -> dict:
+def build_discovery_boost_queries(query: str, *, template_context: TemplateDiscoveryContext | None = None) -> list[str]:
+    if template_context is None:
+        return build_trusted_boost_queries(query)
+    return list(template_context.boost_queries)
+
+
+def merge_bocha_discovery_responses(
+    responses: list[dict],
+    failures: list[dict],
+    *,
+    template_context: TemplateDiscoveryContext | None = None,
+) -> dict:
     merged_values: list[dict] = []
     seen_urls: set[str] = set()
     for response_item in responses:
@@ -685,14 +907,20 @@ def merge_bocha_discovery_responses(responses: list[dict], failures: list[dict])
         "webPages": {"value": merged_values},
         "summary": read_bocha_search_summary(main_response),
         "source_discovery": {
-            "strategy": "main_plus_trusted_domain_boosts",
+            "strategy": "main_plus_template_trusted_domain_boosts" if template_context is not None else "main_plus_trusted_domain_boosts",
             "queries": [{"kind": item["kind"], "query": item["query"]} for item in responses],
             "boost_failures": failures,
+            "template_context": template_discovery_metadata(template_context) if template_context is not None else None,
         },
     }
 
 
-def parse_bocha_candidates(response: dict, *, query: str = "") -> list[DiscoveryCandidateInput]:
+def parse_bocha_candidates(
+    response: dict,
+    *,
+    query: str = "",
+    template_context: TemplateDiscoveryContext | None = None,
+) -> list[DiscoveryCandidateInput]:
     values = read_candidate_values(response)
     candidates: list[DiscoveryCandidateInput] = []
     seen_urls: set[str] = set()
@@ -721,6 +949,7 @@ def parse_bocha_candidates(response: dict, *, query: str = "") -> list[Discovery
             snippet=snippet,
             summary=summary,
             block_reason=block_reason,
+            template_context=template_context,
         )
         candidates.append(
             DiscoveryCandidateInput(
@@ -784,11 +1013,14 @@ def assess_candidate_quality(
     snippet: str | None,
     summary: str | None,
     block_reason: str | None,
+    template_context: TemplateDiscoveryContext | None = None,
 ) -> CandidateQualityAssessment:
     profile = classify_source_profile(normalized_url, site_name)
-    relevance_score = score_query_relevance(query, " ".join([title, site_name or "", snippet or "", summary or ""]))
+    candidate_text = " ".join([title, site_name or "", snippet or "", summary or ""])
+    relevance_score = score_query_relevance(query, candidate_text)
+    template_relevance = score_template_relevance(template_context, candidate_text)
     rank_score = max(0, 45 - (index - 1) * 3)
-    score = clamp_score(rank_score + profile["score_bonus"] + relevance_score - profile["penalty"])
+    score = clamp_score(rank_score + profile["score_bonus"] + relevance_score + template_relevance.score - profile["penalty"])
     status = SourceDiscoveryCandidateStatus.CANDIDATE
     import_error = None
     penalties = list(profile["penalties"])
@@ -805,6 +1037,8 @@ def assess_candidate_quality(
     elif relevance_score == 0 and profile["tier"] in {SourceTier.TIER_3, SourceTier.TIER_4}:
         score = max(0, score - 10)
         penalties.append("\u4e0e\u641c\u7d22\u8bcd\u4e3b\u9898\u5339\u914d\u8f83\u5f31")
+    if template_context is not None and template_relevance.score == 0 and profile["tier"] in {SourceTier.TIER_3, SourceTier.TIER_4}:
+        penalties.append(f"与{template_context.template_name}重点主题匹配较弱")
 
     import_policy = import_policy_for_quality(status=status, tier=profile["tier"], profile=profile["profile"], score=score)
     metadata = {
@@ -813,13 +1047,18 @@ def assess_candidate_quality(
         "domain": profile["host"],
         "import_policy": import_policy,
         "default_selected": import_policy == IMPORT_POLICY_RECOMMENDED,
-        "signals": [*profile["signals"], *relevance_signals(relevance_score)],
+        "signals": [*profile["signals"], *relevance_signals(relevance_score), *template_relevance_signals(template_context, template_relevance)],
         "penalties": penalties,
         "recommendation": recommendation_for_quality_status(status, profile["label"]),
+        "template": template_quality_metadata(template_context, template_relevance),
+        "template_relevance_score": template_relevance.score,
+        "matched_template_subjects": list(template_relevance.matched_subjects),
+        "matched_template_terms": list(template_relevance.matched_terms),
         "score_breakdown": {
             "rank": rank_score,
             "source_trust": profile["score_bonus"] - profile["penalty"],
             "query_relevance": relevance_score,
+            "template_relevance": template_relevance.score,
             "final": score,
         },
     }
@@ -990,12 +1229,54 @@ def score_query_relevance(query: str, text: str) -> int:
     return min(15, len(set(matched)) * 5)
 
 
+def score_template_relevance(context: TemplateDiscoveryContext | None, text: str) -> TemplateRelevanceAssessment:
+    if context is None:
+        return TemplateRelevanceAssessment(score=0, matched_subjects=(), matched_terms=())
+
+    haystack = normalize_search_text(text)
+    matched_terms = tuple(unique_preserve_order(term for term in context.template_terms if normalize_search_text(term) in haystack))
+    matched_subjects: list[str] = []
+    for subject in context.recommended_subjects:
+        subject_terms = unique_preserve_order([subject, *SUBJECT_DISCOVERY_TERMS.get(subject, ())])
+        if any(normalize_search_text(term) in haystack for term in subject_terms):
+            matched_subjects.append(subject)
+
+    score = min(18, min(10, len(matched_subjects) * 4) + min(8, len(matched_terms) * 2))
+    return TemplateRelevanceAssessment(
+        score=score,
+        matched_subjects=tuple(matched_subjects),
+        matched_terms=matched_terms[:8],
+    )
+
+
 def query_terms(query: str) -> list[str]:
     return [term for term in re.split(r"[\s,，;；、|/]+", query.strip().lower()) if len(term) >= 2]
 
 
 def relevance_signals(relevance_score: int) -> list[str]:
     return ["\u4e0e\u641c\u7d22\u8bcd\u4e3b\u9898\u5339\u914d"] if relevance_score > 0 else []
+
+
+def template_relevance_signals(context: TemplateDiscoveryContext | None, assessment: TemplateRelevanceAssessment) -> list[str]:
+    if context is None or assessment.score == 0:
+        return []
+    matched = list(assessment.matched_subjects[:3]) or list(assessment.matched_terms[:3])
+    if not matched:
+        return []
+    return [f"匹配{context.template_name}模板主题：{'、'.join(matched)}"]
+
+
+def template_quality_metadata(context: TemplateDiscoveryContext | None, assessment: TemplateRelevanceAssessment) -> dict | None:
+    if context is None:
+        return None
+    return {
+        "key": context.template_key.value,
+        "name": context.template_name,
+        "version": context.template_version,
+        "recommended_subjects": list(context.recommended_subjects),
+        "matched_subjects": list(assessment.matched_subjects),
+        "matched_terms": list(assessment.matched_terms),
+    }
 
 
 def recommendation_for_quality_status(status: SourceDiscoveryCandidateStatus, label: str) -> str:
@@ -1020,6 +1301,30 @@ def host_matches(host: str, suffix: str) -> bool:
 
 def normalize_search_text(value: str) -> str:
     return re.sub(r"\s+", "", value.lower())
+
+
+def terms_missing_from_query(query: str, terms: tuple[str, ...]) -> list[str]:
+    normalized_query = normalize_search_text(query)
+    return [term for term in terms if normalize_search_text(term) not in normalized_query]
+
+
+def trim_search_query(query: str) -> str:
+    return re.sub(r"\s+", " ", query).strip()[:500]
+
+
+def unique_preserve_order(values) -> list[str]:
+    seen: set[str] = set()
+    unique_values: list[str] = []
+    for value in values:
+        item = str(value).strip()
+        if not item:
+            continue
+        key = normalize_search_text(item)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique_values.append(item)
+    return unique_values
 
 
 def clamp_score(value: int) -> int:

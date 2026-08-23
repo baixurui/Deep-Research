@@ -935,6 +935,30 @@ API 设计遵循以下原则：
 
 按创建时间倒序返回指定任务的 `SourceDiscoveryCandidate` 列表。
 
+### 查询模板感知资料发现建议
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/sources/discovery-suggestions`
+
+按任务的 `report_template` 返回资料发现建议上下文。该接口只依赖任务存在，不要求 Shared Workspace 已 ready；真正调用博查发现仍要求研究计划已确认且工作区就绪。
+
+响应字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `task_id` | uuid | 任务 ID |
+| `report_template` | string | 模板 key：`industry_entry` / `competitive_scan` / `policy_impact` |
+| `template_name` | string | 模板中文名 |
+| `template_version` | string | 模板版本 |
+| `suggested_query` | string | 后端基于行业、地区、时间范围和模板主题生成的建议搜索词 |
+| `query_examples` | array | 可复用的搜索词示例 |
+| `recommended_subjects` | array | 模板建议证据主题 |
+| `template_terms` | array | 模板主题扩展词 |
+| `source_priorities` | array | 当前模板优先关注的来源类型 |
+| `boost_domains` | array | 模板感知可信域名 boost 列表 |
+| `boost_queries` | array | 使用建议搜索词生成的 boost 查询 |
+| `search_focus` | string | 模板搜索重点摘要 |
+
 ### 调用博查发现候选来源
 
 - **请求方式 (Method):** `POST`
@@ -990,6 +1014,10 @@ API 设计遵循以下原则：
 | `signals` | array | 加分信号 |
 | `penalties` | array | 降权或拦截原因 |
 | `recommendation` | string | 中文推荐或处理说明 |
+| `template` | object/null | V2-02 模板上下文，包含模板 key、名称、版本、建议主题和候选命中主题 |
+| `template_relevance_score` | number | 模板相关性加分 |
+| `matched_template_subjects` | array | 候选命中的模板主题 |
+| `matched_template_terms` | array | 候选命中的模板扩展词 |
 | `original_rank` | number | 博查原始排名 |
 | `reranked_rank` | number | F11 重排后排名 |
 
@@ -1026,7 +1054,8 @@ API 设计遵循以下原则：
 - 缺少 `BOCHA_API_KEY`、博查请求失败或返回格式异常时，接口返回中文错误，并记录 `failed` 状态的 SourceDiscoveryRun 和 `source_discovery_failed` 操作日志。
 - 候选 URL 会先执行规范化、任务内去重、来源池重复检测和公开 URL 拦截。
 - blocked 候选不能导入；F11 标记为 skipped 的低质候选也不能导入；imported 候选再次导入只计入 `duplicate_count`，保留原 `source_id`。
-- F11 会使用主查询加可信域名定向召回，并基于官方/监管/协会/交易所域名、白名单命中、站点可信关键词、搜索词匹配度和低质域名惩罚重排候选；候选 `rank` 为重排后排名，`metadata.quality.original_rank` 保留博查原始排名。
+- F11/V2-02 会使用主查询加模板感知可信域名定向召回，并基于官方/监管/协会/交易所域名、白名单命中、站点可信关键词、搜索词匹配度、模板主题匹配度和低质域名惩罚重排候选；候选 `rank` 为重排后排名，`metadata.quality.original_rank` 保留博查原始排名。
+- V2-02 会将 `report_template`、`template_name`、`recommended_subjects`、`boost_domains`、`boost_queries` 和 `search_focus` 写入发现运行 metadata、发现快照 artifact、操作日志和 AgentRun 摘要。
 - F12 会根据 `metadata.quality.import_policy` 控制导入：`recommended` 可直接导入，`manual_review` 必须提交 `quality_confirmed=true`，`not_importable` 不导入。
 - 前端默认只勾选 `metadata.quality.default_selected=true` 的推荐候选；一般公开网页会展示为“需人工确认”，用户手动勾选后才提交确认标记。
 - 博查摘要、snippet 和搜索总结只作为来源线索，不直接写入 Evidence。

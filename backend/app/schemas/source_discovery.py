@@ -5,6 +5,7 @@ from pydantic import Field, field_validator
 
 from app.models.enums import (
     LicenseStatus,
+    ReportTemplateKey,
     SourceDiscoveryCandidateStatus,
     SourceDiscoveryProvider,
     SourceDiscoveryRunStatus,
@@ -82,6 +83,21 @@ class SourceDiscoveryResult(SchemaBase):
     task_id: UUID
     run: SourceDiscoveryRunRead
     candidates: list[SourceDiscoveryCandidateRead]
+
+
+class SourceDiscoverySuggestionRead(SchemaBase):
+    task_id: UUID
+    report_template: ReportTemplateKey
+    template_name: str
+    template_version: str
+    suggested_query: str
+    query_examples: list[str]
+    recommended_subjects: list[str]
+    template_terms: list[str]
+    source_priorities: list[str]
+    boost_domains: list[str]
+    boost_queries: list[str]
+    search_focus: str
 
 
 class SourceDiscoveryImportItem(SchemaBase):

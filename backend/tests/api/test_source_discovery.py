@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.api.v1.dependencies import get_db
 from app.main import app
+from app.models.enums import ReportTemplateKey
 from app.models.operation_log import OperationLog
 from app.models.source_discovery import SourceDiscoveryCandidate, SourceDiscoveryRun
 from app.models.workspace_artifact import WorkspaceArtifact
@@ -120,6 +121,92 @@ def fake_general_web_bocha_response() -> dict:
             ]
         }
     }
+
+
+def fake_policy_template_bocha_response() -> dict:
+    return {
+        "webPages": {
+            "value": [
+                {
+                    "name": "新能源汽车准入政策通知",
+                    "url": "https://www.miit.gov.cn/zwgk/zcwj/wjfb/2025/policy.html",
+                    "siteName": "工业和信息化部",
+                    "snippet": "新能源汽车政策监管、合规标准、准入要求和产业影响说明。",
+                    "datePublished": "2025-04-01T00:00:00Z",
+                },
+                {
+                    "name": "新能源汽车市场规模简报",
+                    "url": "https://www.stats.gov.cn/report/nev-market.html",
+                    "siteName": "国家统计局",
+                    "snippet": "新能源汽车市场规模、增长趋势和产量数据。",
+                    "datePublished": "2025-03-01T00:00:00Z",
+                },
+            ]
+        }
+    }
+
+
+def test_get_source_discovery_suggestions_returns_template_context(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_confirmed_task(session)
+    task.report_template = ReportTemplateKey.POLICY_IMPACT
+    session.commit()
+
+    response = client.get(f"/api/v1/research-tasks/{task.task_id}/sources/discovery-suggestions")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["task_id"] == str(task.task_id)
+    assert body["report_template"] == "policy_impact"
+    assert body["template_name"] == "政策影响分析"
+    assert "新能源" in body["suggested_query"]
+    assert "政策监管" in body["recommended_subjects"]
+    assert "合规" in body["template_terms"]
+    assert "samr.gov.cn" in body["boost_domains"]
+    assert any("site:samr.gov.cn" in query for query in body["boost_queries"])
+    app.dependency_overrides.clear()
+
+
+def test_discover_sources_uses_template_context_for_boosts_scoring_and_metadata(session, monkeypatch):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_confirmed_task(session)
+    task.report_template = ReportTemplateKey.POLICY_IMPACT
+    session.commit()
+    queries: list[str] = []
+
+    def fake_bocha_search(**kwargs):
+        queries.append(kwargs["query"])
+        return fake_policy_template_bocha_response()
+
+    monkeypatch.setattr(source_discovery_service, "bocha_web_search", fake_bocha_search)
+
+    response = client.post(
+        f"/api/v1/research-tasks/{task.task_id}/sources/discover",
+        json={"query": "新能源汽车", "count": 2, "created_by": "user-1"},
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert any("site:samr.gov.cn" in query and "政策" in query for query in queries)
+    assert body["run"]["metadata"]["report_template"] == "policy_impact"
+    assert body["run"]["metadata"]["template_name"] == "政策影响分析"
+    assert "政策监管" in body["run"]["metadata"]["recommended_subjects"]
+    assert any("site:samr.gov.cn" in query for query in body["run"]["metadata"]["boost_queries"])
+
+    first_candidate = body["candidates"][0]
+    quality = first_candidate["metadata"]["quality"]
+    assert quality["template"]["key"] == "policy_impact"
+    assert quality["template_relevance_score"] > 0
+    assert "政策监管" in quality["matched_template_subjects"]
+    assert quality["score_breakdown"]["template_relevance"] == quality["template_relevance_score"]
+    assert any("政策影响分析模板主题" in signal for signal in quality["signals"])
+
+    artifact = session.scalars(
+        select(WorkspaceArtifact).where(WorkspaceArtifact.task_id == task.task_id, WorkspaceArtifact.artifact_type == "source_discovery_snapshot")
+    ).one()
+    assert artifact.artifact_metadata["report_template"] == "policy_impact"
+    assert "政策影响分析" == artifact.artifact_metadata["template_name"]
+    app.dependency_overrides.clear()
 
 
 def test_discover_sources_with_bocha_persists_run_candidates_artifact_and_log(session, monkeypatch):

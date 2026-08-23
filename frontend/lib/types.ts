@@ -210,6 +210,21 @@ export interface SourceDiscoveryRequest {
   created_by?: string;
 }
 
+export interface SourceDiscoverySuggestion {
+  task_id: string;
+  report_template: ReportTemplateKey;
+  template_name: string;
+  template_version: string;
+  suggested_query: string;
+  query_examples: string[];
+  recommended_subjects: string[];
+  template_terms: string[];
+  source_priorities: string[];
+  boost_domains: string[];
+  boost_queries: string[];
+  search_focus: string;
+}
+
 export interface SourceDiscoveryRun {
   run_id: string;
   workspace_id: string;
