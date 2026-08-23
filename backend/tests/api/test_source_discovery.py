@@ -106,6 +106,22 @@ def fake_miit_boost_response() -> dict:
     }
 
 
+def fake_general_web_bocha_response() -> dict:
+    return {
+        "webPages": {
+            "value": [
+                {
+                    "name": "Industry market overview",
+                    "url": "https://www.ocn.com.cn/report/2025/nev-market.html",
+                    "siteName": "OCN",
+                    "snippet": "New energy vehicle market and policy overview.",
+                    "datePublished": "2025-03-01T00:00:00Z",
+                }
+            ]
+        }
+    }
+
+
 def test_discover_sources_with_bocha_persists_run_candidates_artifact_and_log(session, monkeypatch):
     app.dependency_overrides[get_db] = get_test_db(session)
     task = create_confirmed_task(session)
@@ -335,6 +351,78 @@ def test_import_discovered_source_skips_quality_rejected_candidate(session, monk
     assert response.json()["results"] == []
     assert response.json()["candidates"][0]["status"] == "skipped"
     assert response.json()["candidates"][0]["import_error"]
+    app.dependency_overrides.clear()
+
+
+def test_discover_sources_marks_general_web_candidates_for_manual_review(session, monkeypatch):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_confirmed_task(session)
+    monkeypatch.setattr(source_discovery_service, "bocha_web_search", lambda **_: fake_general_web_bocha_response())
+
+    response = client.post(
+        f"/api/v1/research-tasks/{task.task_id}/sources/discover",
+        json={"query": "new energy vehicle market policy", "count": 1, "created_by": "user-1"},
+    )
+
+    assert response.status_code == 201
+    candidate = response.json()["candidates"][0]
+    assert candidate["status"] == "candidate"
+    assert candidate["metadata"]["quality"]["profile"] == "general_web"
+    assert candidate["metadata"]["quality"]["import_policy"] == "manual_review"
+    assert candidate["metadata"]["quality"]["default_selected"] is False
+    app.dependency_overrides.clear()
+
+
+def test_import_general_web_candidate_requires_quality_confirmation(session, monkeypatch):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_confirmed_task(session)
+    monkeypatch.setattr(source_discovery_service, "bocha_web_search", lambda **_: fake_general_web_bocha_response())
+    discovered = client.post(f"/api/v1/research-tasks/{task.task_id}/sources/discover", json={"query": "new energy vehicle market", "count": 1}).json()
+    candidate_id = discovered["candidates"][0]["candidate_id"]
+
+    response = client.post(
+        f"/api/v1/research-tasks/{task.task_id}/sources/import-discovered",
+        json={"candidates": [{"candidate_id": candidate_id}], "created_by": "user-1"},
+    )
+
+    assert response.status_code == 201
+    assert response.json()["imported_count"] == 0
+    assert response.json()["failed_count"] == 1
+    assert response.json()["results"] == []
+    assert response.json()["candidates"][0]["status"] == "candidate"
+    assert response.json()["candidates"][0]["import_error"]
+    app.dependency_overrides.clear()
+
+
+def test_import_general_web_candidate_allows_explicit_quality_confirmation(session, monkeypatch, tmp_path):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_confirmed_task(session)
+    monkeypatch.setattr(source_discovery_service, "bocha_web_search", lambda **_: fake_general_web_bocha_response())
+
+    def fake_fetch_url(url: str) -> FetchedDocument:
+        return FetchedDocument(
+            final_url=url,
+            content=b"<html><body><h1>Market report</h1><p>New energy vehicle market overview.</p></body></html>",
+            content_type="text/html; charset=utf-8",
+            status_code=200,
+        )
+
+    monkeypatch.setattr(source_ingestion_service, "fetch_url", fake_fetch_url)
+    monkeypatch.setattr(source_ingestion_service, "resolve_storage_root", lambda: tmp_path)
+
+    discovered = client.post(f"/api/v1/research-tasks/{task.task_id}/sources/discover", json={"query": "new energy vehicle market", "count": 1}).json()
+    candidate_id = discovered["candidates"][0]["candidate_id"]
+
+    response = client.post(
+        f"/api/v1/research-tasks/{task.task_id}/sources/import-discovered",
+        json={"candidates": [{"candidate_id": candidate_id, "quality_confirmed": True}], "created_by": "user-1"},
+    )
+
+    assert response.status_code == 201
+    assert response.json()["imported_count"] == 1
+    assert response.json()["failed_count"] == 0
+    assert response.json()["results"][0]["source"]["status"] == "ready"
+    assert response.json()["candidates"][0]["status"] == "imported"
     app.dependency_overrides.clear()
 
 

@@ -89,6 +89,7 @@ class SourceDiscoveryImportItem(SchemaBase):
     source_type: SourceType = SourceType.URL
     license_status: LicenseStatus | None = None
     tier: SourceTier | None = None
+    quality_confirmed: bool = False
 
     @field_validator("source_type")
     @classmethod

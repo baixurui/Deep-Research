@@ -866,7 +866,21 @@ API 设计遵循以下原则：
 | `source_tier_hint` | string | 系统推断的来源层级 |
 | `license_status_hint` | string | 系统推断的授权状态 |
 | `import_error` | string/null | 拦截或导入失败原因 |
-| `metadata.quality` | object | F11 候选质量画像、排序信号、原始排名和推荐/降权理由 |
+| `metadata.quality` | object | F11/F12 候选质量画像、排序信号、原始排名、推荐/降权理由和导入策略 |
+
+`metadata.quality` 常用字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `profile` | string | 来源画像，例如 `official` / `industry_association` / `trusted_publisher` / `general_web` |
+| `label` | string | 中文质量标签 |
+| `import_policy` | string | F12 导入策略：`recommended` / `manual_review` / `not_importable` |
+| `default_selected` | boolean | 前端是否默认勾选；推荐来源为 `true`，需人工确认和不可导入来源为 `false` |
+| `signals` | array | 加分信号 |
+| `penalties` | array | 降权或拦截原因 |
+| `recommendation` | string | 中文推荐或处理说明 |
+| `original_rank` | number | 博查原始排名 |
+| `reranked_rank` | number | F11 重排后排名 |
 
 ### 导入候选来源
 
@@ -884,7 +898,8 @@ API 设计遵循以下原则：
       "candidate_id": "550e8400-e29b-41d4-a716-446655440000",
       "source_type": "url",
       "license_status": "public",
-      "tier": "tier_2"
+      "tier": "tier_2",
+      "quality_confirmed": false
     }
   ]
 }
@@ -901,6 +916,8 @@ API 设计遵循以下原则：
 - 候选 URL 会先执行规范化、任务内去重、来源池重复检测和公开 URL 拦截。
 - blocked 候选不能导入；F11 标记为 skipped 的低质候选也不能导入；imported 候选再次导入只计入 `duplicate_count`，保留原 `source_id`。
 - F11 会使用主查询加可信域名定向召回，并基于官方/监管/协会/交易所域名、白名单命中、站点可信关键词、搜索词匹配度和低质域名惩罚重排候选；候选 `rank` 为重排后排名，`metadata.quality.original_rank` 保留博查原始排名。
+- F12 会根据 `metadata.quality.import_policy` 控制导入：`recommended` 可直接导入，`manual_review` 必须提交 `quality_confirmed=true`，`not_importable` 不导入。
+- 前端默认只勾选 `metadata.quality.default_selected=true` 的推荐候选；一般公开网页会展示为“需人工确认”，用户手动勾选后才提交确认标记。
 - 博查摘要、snippet 和搜索总结只作为来源线索，不直接写入 Evidence。
 
 ## 16. 错误码

@@ -39,6 +39,13 @@ LOW_QUALITY_SKIP_REASON = (
     "\u5019\u9009\u6765\u6e90\u53ef\u4fe1\u5ea6\u8f83\u4f4e\uff0c\u5df2\u9ed8\u8ba4\u8df3\u8fc7\uff1b"
     "\u8bf7\u4f18\u5148\u9009\u62e9\u5b98\u65b9\u3001\u534f\u4f1a\u3001\u76d1\u7ba1\u6216\u4ea4\u6613\u6240\u6765\u6e90\u3002"
 )
+MANUAL_REVIEW_IMPORT_REASON = (
+    "\u8be5\u5019\u9009\u6765\u6e90\u4ec5\u4e3a\u4e00\u822c\u516c\u5f00\u7f51\u9875\uff0c"
+    "\u9700\u8981\u4eba\u5de5\u786e\u8ba4\u8d28\u91cf\u540e\u624d\u80fd\u5bfc\u5165\u3002"
+)
+IMPORT_POLICY_RECOMMENDED = "recommended"
+IMPORT_POLICY_MANUAL_REVIEW = "manual_review"
+IMPORT_POLICY_NOT_IMPORTABLE = "not_importable"
 
 
 @dataclass(frozen=True)
@@ -289,6 +296,12 @@ class SourceDiscoveryService:
             if candidate.status in {SourceDiscoveryCandidateStatus.BLOCKED, SourceDiscoveryCandidateStatus.SKIPPED}:
                 failed_count += 1
                 candidate.import_error = candidate.import_error or "该候选来源不符合公开 URL 接入规则。"
+                continue
+
+            if candidate_requires_quality_confirmation(candidate) and not item.quality_confirmed:
+                failed_count += 1
+                candidate.import_error = MANUAL_REVIEW_IMPORT_REASON
+                self.session.flush()
                 continue
 
             payload = SourceUrlCreate(
@@ -719,10 +732,13 @@ def assess_candidate_quality(
         score = max(0, score - 10)
         penalties.append("\u4e0e\u641c\u7d22\u8bcd\u4e3b\u9898\u5339\u914d\u8f83\u5f31")
 
+    import_policy = import_policy_for_quality(status=status, tier=profile["tier"], profile=profile["profile"], score=score)
     metadata = {
         "profile": profile["profile"],
         "label": profile["label"],
         "domain": profile["host"],
+        "import_policy": import_policy,
+        "default_selected": import_policy == IMPORT_POLICY_RECOMMENDED,
         "signals": [*profile["signals"], *relevance_signals(relevance_score)],
         "penalties": penalties,
         "recommendation": recommendation_for_quality_status(status, profile["label"]),
@@ -857,6 +873,25 @@ def rerank_candidate_inputs(candidates: list[DiscoveryCandidateInput]) -> list[D
         )
         for index, candidate in enumerate(ordered, start=1)
     ]
+
+
+def import_policy_for_quality(*, status: SourceDiscoveryCandidateStatus, tier: SourceTier, profile: str, score: int) -> str:
+    if status in {SourceDiscoveryCandidateStatus.BLOCKED, SourceDiscoveryCandidateStatus.SKIPPED}:
+        return IMPORT_POLICY_NOT_IMPORTABLE
+    if tier in {SourceTier.TIER_1, SourceTier.TIER_2} and profile != "general_web":
+        return IMPORT_POLICY_RECOMMENDED
+    if score >= 80 and profile in {"trusted_publisher", "academic"}:
+        return IMPORT_POLICY_RECOMMENDED
+    return IMPORT_POLICY_MANUAL_REVIEW
+
+
+def candidate_requires_quality_confirmation(candidate: SourceDiscoveryCandidate) -> bool:
+    quality = candidate.candidate_metadata.get("quality")
+    if isinstance(quality, dict) and quality.get("import_policy") == IMPORT_POLICY_MANUAL_REVIEW:
+        return True
+    if isinstance(quality, dict) and quality.get("import_policy") in {IMPORT_POLICY_RECOMMENDED, IMPORT_POLICY_NOT_IMPORTABLE}:
+        return False
+    return candidate.source_tier_hint in {SourceTier.TIER_3.value, SourceTier.TIER_4.value}
 
 
 def sort_stored_candidates(candidates: list[SourceDiscoveryCandidate]) -> list[SourceDiscoveryCandidate]:

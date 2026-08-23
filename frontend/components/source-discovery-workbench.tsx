@@ -29,6 +29,8 @@ type SourceDiscoveryWorkbenchProps = {
 type CandidateQualityMetadata = {
   label?: string;
   recommendation?: string;
+  import_policy?: "recommended" | "manual_review" | "not_importable";
+  default_selected?: boolean;
   signals: string[];
   penalties: string[];
   original_rank?: number;
@@ -47,7 +49,7 @@ export function SourceDiscoveryWorkbench({ taskId, canDiscover, initialCandidate
   const router = useRouter();
   const [candidates, setCandidates] = useState<SourceDiscoveryCandidate[]>(initialCandidates);
   const [runs, setRuns] = useState<SourceDiscoveryRun[]>(initialRuns);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(selectableCandidates(initialCandidates).map((candidate) => candidate.candidate_id)));
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(defaultSelectedCandidates(initialCandidates).map((candidate) => candidate.candidate_id)));
   const [pendingDiscover, setPendingDiscover] = useState(false);
   const [pendingImport, setPendingImport] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -79,8 +81,10 @@ export function SourceDiscoveryWorkbench({ taskId, canDiscover, initialCandidate
       });
       setRuns((current) => [result.run, ...current.filter((run) => run.run_id !== result.run.run_id)]);
       setCandidates((current) => mergeCandidates(current, result.candidates));
-      setSelectedIds(new Set(selectableCandidates(result.candidates).map((candidate) => candidate.candidate_id)));
-      setMessage(`已发现 ${result.candidates.length} 个候选来源，可勾选后导入来源池。`);
+      const defaultSelected = defaultSelectedCandidates(result.candidates);
+      const manualReviewCount = selectableCandidates(result.candidates).length - defaultSelected.length;
+      setSelectedIds(new Set(defaultSelected.map((candidate) => candidate.candidate_id)));
+      setMessage(`已发现 ${result.candidates.length} 个候选来源，已默认勾选 ${defaultSelected.length} 个推荐来源，${manualReviewCount} 个候选需人工确认后导入。`);
       router.refresh();
     } catch (error) {
       setErrorMessage(error instanceof Error ? translateApiErrorMessage(error.message) : "资料发现失败，请稍后重试。");
@@ -104,7 +108,8 @@ export function SourceDiscoveryWorkbench({ taskId, canDiscover, initialCandidate
           candidate_id: candidate.candidate_id,
           source_type: "url",
           license_status: candidate.license_status_hint,
-          tier: candidate.source_tier_hint
+          tier: candidate.source_tier_hint,
+          quality_confirmed: needsQualityConfirmation(candidate)
         })),
         created_by: "local-user"
       });
@@ -236,6 +241,7 @@ function CandidateList({
           const selectable = isSelectable(candidate);
           const checked = selectedIds.has(candidate.candidate_id);
           const quality = readCandidateQuality(candidate);
+          const importPolicy = candidateImportPolicy(candidate);
           return (
             <article key={candidate.candidate_id} className="grid gap-3 px-4 py-4 sm:grid-cols-[32px_minmax(0,1fr)]">
               <button
@@ -253,6 +259,8 @@ function CandidateList({
                   <Badge className="bg-slate-100 text-slate-600">{sourceTierLabel(candidate.source_tier_hint)}</Badge>
                   <Badge className="bg-slate-100 text-slate-600">{licenseStatusLabel(candidate.license_status_hint)}</Badge>
                   {quality?.label && <Badge className="bg-emerald-50 text-emerald-700">{quality.label}</Badge>}
+                  {importPolicy === "recommended" && <Badge className="bg-blue-50 text-blue-700">默认推荐</Badge>}
+                  {importPolicy === "manual_review" && <Badge className="bg-amber-50 text-amber-700">需人工确认</Badge>}
                   <span className="text-xs text-slate-400">评分 {candidate.score}</span>
                   {typeof quality?.original_rank === "number" && quality.original_rank !== candidate.rank && (
                     <span className="text-xs text-slate-400">原始排名 {quality.original_rank}</span>
@@ -290,6 +298,33 @@ function isSelectable(candidate: SourceDiscoveryCandidate): boolean {
   return candidate.status === "candidate" || candidate.status === "failed";
 }
 
+function defaultSelectedCandidates(candidates: SourceDiscoveryCandidate[]): SourceDiscoveryCandidate[] {
+  return selectableCandidates(candidates).filter(shouldDefaultSelectCandidate);
+}
+
+function needsQualityConfirmation(candidate: SourceDiscoveryCandidate): boolean {
+  return candidateImportPolicy(candidate) === "manual_review";
+}
+
+function shouldDefaultSelectCandidate(candidate: SourceDiscoveryCandidate): boolean {
+  const defaultSelected = readCandidateQuality(candidate)?.default_selected;
+  if (typeof defaultSelected === "boolean") {
+    return defaultSelected;
+  }
+  return candidateImportPolicy(candidate) === "recommended";
+}
+
+function candidateImportPolicy(candidate: SourceDiscoveryCandidate): CandidateQualityMetadata["import_policy"] {
+  const qualityPolicy = readCandidateQuality(candidate)?.import_policy;
+  if (qualityPolicy) {
+    return qualityPolicy;
+  }
+  if (!isSelectable(candidate)) {
+    return "not_importable";
+  }
+  return candidate.source_tier_hint === "tier_3" || candidate.source_tier_hint === "tier_4" ? "manual_review" : "recommended";
+}
+
 function readCandidateQuality(candidate: SourceDiscoveryCandidate): CandidateQualityMetadata | null {
   const quality = candidate.metadata.quality;
   if (!isRecord(quality)) {
@@ -298,6 +333,8 @@ function readCandidateQuality(candidate: SourceDiscoveryCandidate): CandidateQua
   return {
     label: readOptionalString(quality.label),
     recommendation: readOptionalString(quality.recommendation),
+    import_policy: readImportPolicy(quality.import_policy),
+    default_selected: readOptionalBoolean(quality.default_selected),
     signals: readStringArray(quality.signals),
     penalties: readStringArray(quality.penalties),
     original_rank: readOptionalNumber(quality.original_rank),
@@ -315,6 +352,17 @@ function readOptionalString(value: unknown): string | undefined {
 
 function readOptionalNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function readOptionalBoolean(value: unknown): boolean | undefined {
+  return typeof value === "boolean" ? value : undefined;
+}
+
+function readImportPolicy(value: unknown): CandidateQualityMetadata["import_policy"] | undefined {
+  if (value === "recommended" || value === "manual_review" || value === "not_importable") {
+    return value;
+  }
+  return undefined;
 }
 
 function readStringArray(value: unknown): string[] {

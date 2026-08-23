@@ -247,6 +247,7 @@ export interface SourceDiscoveryImportItem {
   source_type?: Exclude<SourceType, "file">;
   license_status?: LicenseStatus | null;
   tier?: SourceTier | null;
+  quality_confirmed?: boolean;
 }
 
 export interface SourceDiscoveryImportRequest {
