@@ -36,6 +36,7 @@ import {
   buildSourcesForTaskUrl,
   buildTasksUrl,
   buildTaskUrl,
+  createReportExport,
   importDiscoveredSources,
   translateApiErrorMessage
 } from "../../lib/api-client";
@@ -114,6 +115,53 @@ describe("api-client URL builders", () => {
     expect(buildExportsForDraftUrl("task_001", "draft_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/exports");
     expect(buildLatestExportForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/exports/latest");
     expect(buildExportDownloadUrl("task_001", "export_001")).toBe("/api/v1/research-tasks/task_001/exports/export_001/download");
+  });
+});
+
+describe("report export API payloads", () => {
+  it("passes evidence map snapshot options when creating exports", async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          task_id: "task_001",
+          draft_id: "draft_001",
+          created: true,
+          export: {
+            export_id: "export_001",
+            workspace_id: "workspace_001",
+            task_id: "task_001",
+            draft_id: "draft_001",
+            quality_review_id: null,
+            human_review_id: null,
+            status: "ready",
+            export_format: "markdown_zip",
+            package_path: "storage/exports/export.zip",
+            package_size_bytes: 1,
+            package_checksum: "abc",
+            manifest: {},
+            included_artifacts: [],
+            metadata: {},
+            download_url: null,
+            created_by: "local-user",
+            created_at: "2026-08-23T00:00:00Z",
+            updated_at: "2026-08-23T00:00:00Z"
+          }
+        }),
+        { status: 201, headers: { "Content-Type": "application/json" } }
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createReportExport("task_001", "draft_001", {
+      require_quality_passed: false,
+      include_evidence_map: false
+    });
+
+    const requestBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(requestBody).toMatchObject({
+      require_quality_passed: false,
+      include_evidence_map: false
+    });
   });
 });
 

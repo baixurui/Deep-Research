@@ -2,7 +2,7 @@
 
 ## 1. 设计原则
 
-本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订、`F9` 版本导出、`F10` 博查资料发现、`F11` 资料质量增强、`F12` 资料发现导入护栏、`F13` DOCX 发布级导出、`F14` Agent 运行轨迹、`F15` PDF/PPTX 发布级导出、`F16` 图表资产落地、`F17` 首页任务工作台，以及 `V2-01` 报告模板体系、`V2-02` 模板感知资料发现、`V2-03` 交互式证据图谱增量。
+本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订、`F9` 版本导出、`F10` 博查资料发现、`F11` 资料质量增强、`F12` 资料发现导入护栏、`F13` DOCX 发布级导出、`F14` Agent 运行轨迹、`F15` PDF/PPTX 发布级导出、`F16` 图表资产落地、`F17` 首页任务工作台，以及 `V2-01` 报告模板体系、`V2-02` 模板感知资料发现、`V2-03` 交互式证据图谱、`V2-04` 图谱导出与交付包集成增量。
 
 API 设计遵循以下原则：
 
@@ -955,7 +955,8 @@ API 设计遵循以下原则：
   "include_quality_review": true,
   "include_human_review": true,
   "include_evidence": true,
-  "include_sources": true
+  "include_sources": true,
+  "include_evidence_map": true
 }
 ```
 
@@ -1000,8 +1001,10 @@ API 设计遵循以下原则：
 - `export_format=pdf_zip` 时，ZIP 固定包含 `report.pdf`、`report.md`、`manifest.json`、`draft.json` 和 `task.json`；其中 `report.pdf` 为后端生成的合法 PDF 字节流。
 - `export_format=pptx_zip` 时，ZIP 固定包含 `report.pptx`、`report.md`、`manifest.json`、`draft.json` 和 `task.json`；其中 `report.pptx` 为合法 Office Open XML 演示文稿。
 - 若报告草稿已生成图表资产，ZIP 还会包含 `charts/{chart_id}.svg` 和 `charts/{chart_id}.json`。
-- 勾选对应选项后，ZIP 还会包含 `citations.json`、`quality-review.json`、`human-review.json`、`evidence.json` 和 `sources.json`。
-- `manifest.deliverables` 会声明主交付文件；`included_artifacts` 中主交付物的 `kind` 分别为 `report_markdown`、`report_docx`、`report_pdf` 或 `report_pptx`，图表文件的 `kind` 为 `chart_svg` 或 `chart_data`。
+- 勾选对应选项后，ZIP 还会包含 `citations.json`、`quality-review.json`、`human-review.json`、`evidence.json`、`sources.json`、`evidence-map.json` 和 `evidence-map.svg`。
+- `include_evidence_map` 默认 `true`；`evidence-map.json` 为 V2-03 图谱投影快照，`evidence-map.svg` 为可离线查看的静态图谱。
+- `manifest.provenance_counts` 会记录证据图谱节点数和链路数；`manifest.evidence_map` 会记录图谱是否纳入、节点数、链路数、引用覆盖率和直接支撑率。
+- `manifest.deliverables` 会声明主交付文件；`included_artifacts` 中主交付物的 `kind` 分别为 `report_markdown`、`report_docx`、`report_pdf` 或 `report_pptx`，图表文件的 `kind` 为 `chart_svg` 或 `chart_data`，证据图谱文件的 `kind` 为 `evidence_map_snapshot` 或 `evidence_map_svg`。
 - 创建成功后写入 `version_export_package` artifact 和 `version_export_created` 操作日志。
 - ZIP 文件写入后端 `storage/exports/{task_id}/`，`markdown_zip` 文件名为 `report-v{version}-{export_id}.zip`，`docx_zip` 文件名为 `report-v{version}-docx-{export_id}.zip`，`pdf_zip` 文件名为 `report-v{version}-pdf-{export_id}.zip`，`pptx_zip` 文件名为 `report-v{version}-pptx-{export_id}.zip`，该目录不进入 Git。
 

@@ -728,7 +728,8 @@ export function createReportExport(taskId: string, draftId: string, payload: Rep
       include_quality_review: payload.include_quality_review ?? true,
       include_human_review: payload.include_human_review ?? true,
       include_evidence: payload.include_evidence ?? true,
-      include_sources: payload.include_sources ?? true
+      include_sources: payload.include_sources ?? true,
+      include_evidence_map: payload.include_evidence_map ?? true
     })
   });
 }

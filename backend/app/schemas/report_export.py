@@ -37,6 +37,7 @@ class ReportExportCreateRequest(SchemaBase):
     include_human_review: bool = True
     include_evidence: bool = True
     include_sources: bool = True
+    include_evidence_map: bool = True
 
 
 class ReportExportCreateResult(SchemaBase):

@@ -1,6 +1,6 @@
 # 行业信息助手
 
-本项目是行业信息助手的前后端骨架，已覆盖 V1 研究任务创建、Shared Workspace 初始化、研究计划生成、用户确认、F3 资料接入、F4 证据池、F5 报告初稿生成、F6 引用溯源、F7 质量门禁、F8 人审修订、F9 版本导出、F10 博查资料发现、F11 资料质量增强、F12 资料发现导入护栏、F13 DOCX 发布级导出、F14 Agent 运行轨迹、F15 PDF/PPTX 发布级导出、F16 图表资产落地、F17 首页任务工作台，以及 V2-01 报告模板体系、V2-02 模板感知资料发现、V2-03 交互式证据图谱的本地联调路径。
+本项目是行业信息助手的前后端骨架，已覆盖 V1 研究任务创建、Shared Workspace 初始化、研究计划生成、用户确认、F3 资料接入、F4 证据池、F5 报告初稿生成、F6 引用溯源、F7 质量门禁、F8 人审修订、F9 版本导出、F10 博查资料发现、F11 资料质量增强、F12 资料发现导入护栏、F13 DOCX 发布级导出、F14 Agent 运行轨迹、F15 PDF/PPTX 发布级导出、F16 图表资产落地、F17 首页任务工作台，以及 V2-01 报告模板体系、V2-02 模板感知资料发现、V2-03 交互式证据图谱、V2-04 图谱导出与交付包集成的本地联调路径。
 
 ## 当前边界
 
@@ -8,6 +8,7 @@
 - V2-01 报告模板体系已支持 `行业进入研究`、`竞品扫描`、`政策影响分析` 三类模板，任务创建、报告生成、图表建议、草稿元数据和前端展示均会携带模板信息。
 - V2-02 模板感知资料发现已支持按报告模板生成资料发现建议词、模板主题、优先来源、博查 boost 查询和候选模板匹配评分。
 - V2-03 交互式证据图谱已支持把报告章节、Claim、Evidence、Source 和补证缺口投影为可筛选图谱，并复用 CitationTrace 标记直接支撑、弱证据、缺证、来源不可复查和未溯源链路。
+- V2-04 图谱导出与交付包集成已支持在版本导出 ZIP 中默认纳入 `evidence-map.json` 和 `evidence-map.svg`，并在 manifest、artifact 清单和前端导出选项中追踪图谱快照。
 - 当前 `ChiefArchitect` 已从固定占位向百炼真实 LLM 接入推进，六个 Agent 统一走百炼兼容 API。
 - 当前 `TaskRunner` 已有同步边界，默认使用 `TASK_RUNNER=sync`；Celery + Redis 生产队列仍为后续增强。
 - F3 资料接入已支持指定 URL、白名单 URL、批量 URL、授权文件上传、来源合规拦截、来源去重、原始快照、规范化文档和失败来源清单。
@@ -23,7 +24,7 @@
 
 ## 下一阶段
 
-V2 已从 `V2-01 报告模板体系`、`V2-02 模板感知资料发现` 和 `V2-03 交互式证据图谱` 开始推进。下一步可以在图谱基础上增强图表版式、图谱导出和更细的研究质量解释。
+V2 已从 `V2-01 报告模板体系`、`V2-02 模板感知资料发现`、`V2-03 交互式证据图谱` 和 `V2-04 图谱导出与交付包集成` 开始推进。下一步可以在图谱基础上增强更多图表版式和更细的研究质量解释。
 
 ## 环境要求
 
@@ -112,7 +113,7 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 - `POST /api/v1/research-tasks/{task_id}/drafts/{draft_id}/exports`
 - `GET /api/v1/research-tasks/{task_id}/exports/{export_id}/download`
 
-创建版本导出时，`export_format` 支持 `markdown_zip`、`docx_zip`、`pdf_zip` 和 `pptx_zip`。前端默认创建 `DOCX 发布包`，也可切换到 `PDF 发布包`、`PPTX 汇报包` 或 `Markdown ZIP`。下载结果仍为可追溯 ZIP，包内包含主交付物、`report.md`、`charts/` 图表资产和已勾选的追溯快照。
+创建版本导出时，`export_format` 支持 `markdown_zip`、`docx_zip`、`pdf_zip` 和 `pptx_zip`。前端默认创建 `DOCX 发布包`，也可切换到 `PDF 发布包`、`PPTX 汇报包` 或 `Markdown ZIP`。下载结果仍为可追溯 ZIP，包内包含主交付物、`report.md`、`charts/` 图表资产和已勾选的追溯快照；V2-04 后默认同时纳入证据图谱 JSON/SVG 快照。
 
 Agent 运行轨迹相关接口：
 

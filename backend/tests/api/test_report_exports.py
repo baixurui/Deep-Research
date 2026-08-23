@@ -91,10 +91,22 @@ def test_report_export_creates_traceable_zip_record_artifact_log_and_download(se
                 "human-review.json",
                 "evidence.json",
                 "sources.json",
+                "evidence-map.json",
+                "evidence-map.svg",
             }.issubset(names)
             manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
             assert manifest["export_id"] == export["export_id"]
             assert manifest["draft"]["version"] == draft.version
+            assert manifest["evidence_map"]["included"] is True
+            assert manifest["provenance_counts"]["evidence_map_node_count"] > 0
+            evidence_map = json.loads(archive.read("evidence-map.json").decode("utf-8"))
+            assert evidence_map["summary"]["node_count"] == manifest["evidence_map"]["node_count"]
+            assert evidence_map["nodes"]
+            assert archive.read("evidence-map.svg").decode("utf-8").startswith("<svg")
+
+        evidence_map_artifacts = {item["path"]: item for item in export["included_artifacts"]}
+        assert evidence_map_artifacts["evidence-map.json"]["kind"] == "evidence_map_snapshot"
+        assert evidence_map_artifacts["evidence-map.svg"]["kind"] == "evidence_map_svg"
 
         stored = session.scalars(select(ExportRecord).where(ExportRecord.task_id == task.task_id)).one()
         assert str(stored.export_id) == export["export_id"]
@@ -154,6 +166,32 @@ def test_report_export_can_create_non_formal_package_when_gate_is_disabled(sessi
         assert export_path.exists()
         with zipfile.ZipFile(export_path) as archive:
             assert "quality-review.json" not in set(archive.namelist())
+    finally:
+        if export_path and export_path.exists():
+            export_path.unlink()
+        app.dependency_overrides.clear()
+
+
+def test_report_export_can_exclude_evidence_map_snapshot(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    export_path: Path | None = None
+    try:
+        task, draft, _ = create_task_workspace_and_draft(session)
+
+        response = client.post(
+            f"/api/v1/research-tasks/{task.task_id}/drafts/{draft.draft_id}/exports",
+            json={"require_quality_passed": False, "include_evidence_map": False, "created_by": "exporter-1"},
+        )
+
+        assert response.status_code == 201
+        export = response.json()["export"]
+        export_path = Path(export["package_path"])
+        assert export["manifest"]["evidence_map"]["included"] is False
+        assert export["manifest"]["provenance_counts"]["evidence_map_node_count"] == 0
+        with zipfile.ZipFile(export_path) as archive:
+            names = set(archive.namelist())
+            assert "evidence-map.json" not in names
+            assert "evidence-map.svg" not in names
     finally:
         if export_path and export_path.exists():
             export_path.unlink()
