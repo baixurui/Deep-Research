@@ -4,6 +4,7 @@
 
 ## 当前边界
 
+- V1.0 已进入发布收口阶段，收口记录见 `specs/001-industry-assistant-first-phase/V1.0发布收口记录.md`。
 - 当前 `ChiefArchitect` 已从固定占位向百炼真实 LLM 接入推进，六个 Agent 统一走百炼兼容 API。
 - 当前 `TaskRunner` 已有同步边界，默认使用 `TASK_RUNNER=sync`；Celery + Redis 生产队列仍为后续增强。
 - F3 资料接入已支持指定 URL、白名单 URL、批量 URL、授权文件上传、来源合规拦截、来源去重、原始快照、规范化文档和失败来源清单。
@@ -16,6 +17,10 @@
 - F10/F11/F12 博查资料发现已支持在资料接入页调用博查 Web Search API 发现公开候选来源，按可信度重排/跳过低质来源，推荐来源默认勾选，一般公开网页需人工确认后复用 F3 URL 接入链路。
 - F14 Agent 运行轨迹已支持把 ChiefArchitect、DeepScout、DataAnalyst、LeadWriter、CodeWizard 和 CriticMaster 的主链路运行摘要写入 `agent_runs`，并在任务详情页展示时间线。
 - F17 首页任务工作台已支持基于任务列表摘要展示阶段进度、下一步动作、来源/证据/草稿/图表/审核/导出计数、阶段分布和最近交付包。
+
+## 下一阶段
+
+V1.0 收口合并并打标签后进入 V2。V2 的建议首个增量是 `V2-01 报告模板体系`，先把 V1 的行业进入研究沉淀为默认模板，再扩展竞品扫描、政策影响分析和更多图表版式。
 
 ## 环境要求
 
