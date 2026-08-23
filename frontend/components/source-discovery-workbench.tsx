@@ -26,6 +26,15 @@ type SourceDiscoveryWorkbenchProps = {
   onSourcesImported: (sources: ResearchSource[]) => void;
 };
 
+type CandidateQualityMetadata = {
+  label?: string;
+  recommendation?: string;
+  signals: string[];
+  penalties: string[];
+  original_rank?: number;
+  reranked_rank?: number;
+};
+
 const freshnessOptions = [
   { value: "noLimit", label: "不限时间" },
   { value: "oneYear", label: "一年内" },
@@ -226,6 +235,7 @@ function CandidateList({
         {candidates.map((candidate) => {
           const selectable = isSelectable(candidate);
           const checked = selectedIds.has(candidate.candidate_id);
+          const quality = readCandidateQuality(candidate);
           return (
             <article key={candidate.candidate_id} className="grid gap-3 px-4 py-4 sm:grid-cols-[32px_minmax(0,1fr)]">
               <button
@@ -242,7 +252,11 @@ function CandidateList({
                   <Badge className={sourceDiscoveryCandidateStatusBadgeClass(candidate.status)}>{sourceDiscoveryCandidateStatusLabel(candidate.status)}</Badge>
                   <Badge className="bg-slate-100 text-slate-600">{sourceTierLabel(candidate.source_tier_hint)}</Badge>
                   <Badge className="bg-slate-100 text-slate-600">{licenseStatusLabel(candidate.license_status_hint)}</Badge>
+                  {quality?.label && <Badge className="bg-emerald-50 text-emerald-700">{quality.label}</Badge>}
                   <span className="text-xs text-slate-400">评分 {candidate.score}</span>
+                  {typeof quality?.original_rank === "number" && quality.original_rank !== candidate.rank && (
+                    <span className="text-xs text-slate-400">原始排名 {quality.original_rank}</span>
+                  )}
                 </div>
                 <h3 className="mt-2 truncate text-sm font-semibold text-slate-900">{candidate.title}</h3>
                 <a className="mt-1 flex items-center gap-1 truncate text-xs text-indigo-600 underline" href={candidate.url} target="_blank" rel="noreferrer">
@@ -251,6 +265,13 @@ function CandidateList({
                 </a>
                 {candidate.site_name && <p className="mt-1 text-xs text-slate-500">{candidate.site_name}</p>}
                 {(candidate.summary || candidate.snippet) && <p className="mt-2 line-clamp-2 text-xs leading-5 text-slate-600">{candidate.summary || candidate.snippet}</p>}
+                {quality && (quality.signals.length > 0 || quality.penalties.length > 0 || quality.recommendation) && (
+                  <div className="mt-2 space-y-1 text-xs leading-5">
+                    {quality.signals.length > 0 && <p className="text-emerald-700">{quality.signals.slice(0, 2).join(" · ")}</p>}
+                    {quality.penalties.length > 0 && <p className="text-amber-700">{quality.penalties.slice(0, 2).join(" · ")}</p>}
+                    {quality.recommendation && <p className="text-slate-500">{quality.recommendation}</p>}
+                  </div>
+                )}
                 {candidate.import_error && <p className="mt-2 text-xs leading-5 text-red-600">{translateApiErrorMessage(candidate.import_error)}</p>}
               </div>
             </article>
@@ -267,6 +288,40 @@ function selectableCandidates(candidates: SourceDiscoveryCandidate[]): SourceDis
 
 function isSelectable(candidate: SourceDiscoveryCandidate): boolean {
   return candidate.status === "candidate" || candidate.status === "failed";
+}
+
+function readCandidateQuality(candidate: SourceDiscoveryCandidate): CandidateQualityMetadata | null {
+  const quality = candidate.metadata.quality;
+  if (!isRecord(quality)) {
+    return null;
+  }
+  return {
+    label: readOptionalString(quality.label),
+    recommendation: readOptionalString(quality.recommendation),
+    signals: readStringArray(quality.signals),
+    penalties: readStringArray(quality.penalties),
+    original_rank: readOptionalNumber(quality.original_rank),
+    reranked_rank: readOptionalNumber(quality.reranked_rank)
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readOptionalString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function readOptionalNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function readStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
 }
 
 function mergeCandidates(current: SourceDiscoveryCandidate[], incoming: SourceDiscoveryCandidate[]): SourceDiscoveryCandidate[] {

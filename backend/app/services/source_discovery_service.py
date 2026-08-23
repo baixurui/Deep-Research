@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 from uuid import UUID
 
 import httpx
@@ -31,8 +33,83 @@ from app.schemas.source import SourceUrlCreate
 from app.schemas.source_discovery import SourceDiscoveryImportItem, SourceDiscoveryRequest
 from app.services.source_ingestion_service import IngestionResult, SourceIngestionError, SourceIngestionService, match_whitelist_policy, normalize_url, validate_public_url
 
-DISCOVERY_GENERATOR_VERSION = "bocha_source_discovery_v1"
+DISCOVERY_GENERATOR_VERSION = "bocha_source_discovery_v2"
 BOCHA_WEB_SEARCH_PATH = "/web-search"
+LOW_QUALITY_SKIP_REASON = (
+    "\u5019\u9009\u6765\u6e90\u53ef\u4fe1\u5ea6\u8f83\u4f4e\uff0c\u5df2\u9ed8\u8ba4\u8df3\u8fc7\uff1b"
+    "\u8bf7\u4f18\u5148\u9009\u62e9\u5b98\u65b9\u3001\u534f\u4f1a\u3001\u76d1\u7ba1\u6216\u4ea4\u6613\u6240\u6765\u6e90\u3002"
+)
+
+
+@dataclass(frozen=True)
+class DomainTrustRule:
+    domain: str
+    profile: str
+    label: str
+    tier: SourceTier
+    score_bonus: int
+
+
+@dataclass(frozen=True)
+class LowQualityDomainRule:
+    domain: str
+    profile: str
+    label: str
+    penalty: int
+
+
+TRUSTED_DOMAIN_RULES: tuple[DomainTrustRule, ...] = (
+    DomainTrustRule("csrc.gov.cn", "official", "\u5b98\u65b9/\u76d1\u7ba1\u6765\u6e90", SourceTier.TIER_1, 45),
+    DomainTrustRule("samr.gov.cn", "official", "\u5b98\u65b9/\u76d1\u7ba1\u6765\u6e90", SourceTier.TIER_1, 45),
+    DomainTrustRule("customs.gov.cn", "official", "\u5b98\u65b9/\u76d1\u7ba1\u6765\u6e90", SourceTier.TIER_1, 45),
+    DomainTrustRule("nea.gov.cn", "official", "\u5b98\u65b9/\u76d1\u7ba1\u6765\u6e90", SourceTier.TIER_1, 45),
+    DomainTrustRule("mee.gov.cn", "official", "\u5b98\u65b9/\u76d1\u7ba1\u6765\u6e90", SourceTier.TIER_1, 45),
+    DomainTrustRule("most.gov.cn", "official", "\u5b98\u65b9/\u76d1\u7ba1\u6765\u6e90", SourceTier.TIER_1, 45),
+    DomainTrustRule("mof.gov.cn", "official", "\u5b98\u65b9/\u76d1\u7ba1\u6765\u6e90", SourceTier.TIER_1, 45),
+    DomainTrustRule("caam.org.cn", "industry_association", "\u884c\u4e1a\u534f\u4f1a/\u4ea7\u4e1a\u7ec4\u7ec7", SourceTier.TIER_1, 38),
+    DomainTrustRule("cpcaauto.com", "industry_association", "\u884c\u4e1a\u534f\u4f1a/\u4ea7\u4e1a\u7ec4\u7ec7", SourceTier.TIER_1, 38),
+    DomainTrustRule("china-ev100.com", "research_institute", "\u4ea7\u4e1a\u7814\u7a76\u673a\u6784", SourceTier.TIER_2, 28),
+    DomainTrustRule("hkexnews.hk", "exchange_filing", "\u4ea4\u6613\u6240/\u516c\u544a\u6765\u6e90", SourceTier.TIER_1, 42),
+)
+LOW_QUALITY_DOMAIN_RULES: tuple[LowQualityDomainRule, ...] = (
+    LowQualityDomainRule("book118.com", "low_quality_repository", "\u6587\u5e93/\u4e0b\u8f7d\u7ad9\u6765\u6e90", 55),
+    LowQualityDomainRule("doc88.com", "low_quality_repository", "\u6587\u5e93/\u4e0b\u8f7d\u7ad9\u6765\u6e90", 55),
+    LowQualityDomainRule("docin.com", "low_quality_repository", "\u6587\u5e93/\u4e0b\u8f7d\u7ad9\u6765\u6e90", 55),
+    LowQualityDomainRule("wenku.baidu.com", "low_quality_repository", "\u6587\u5e93/\u4e0b\u8f7d\u7ad9\u6765\u6e90", 55),
+    LowQualityDomainRule("360doc.com", "low_quality_repository", "\u6587\u5e93/\u4e0b\u8f7d\u7ad9\u6765\u6e90", 50),
+    LowQualityDomainRule("163.com", "self_media_portal", "\u95e8\u6237/\u81ea\u5a92\u4f53\u8f6c\u8f7d", 45),
+    LowQualityDomainRule("sohu.com", "self_media_portal", "\u95e8\u6237/\u81ea\u5a92\u4f53\u8f6c\u8f7d", 45),
+    LowQualityDomainRule("baijiahao.baidu.com", "self_media_portal", "\u95e8\u6237/\u81ea\u5a92\u4f53\u8f6c\u8f7d", 45),
+    LowQualityDomainRule("toutiao.com", "self_media_portal", "\u95e8\u6237/\u81ea\u5a92\u4f53\u8f6c\u8f7d", 45),
+    LowQualityDomainRule("mbd.baidu.com", "self_media_portal", "\u95e8\u6237/\u81ea\u5a92\u4f53\u8f6c\u8f7d", 45),
+    LowQualityDomainRule("chinabaogao.com", "commercial_report_preview", "\u5546\u4e1a\u62a5\u544a\u9884\u89c8/\u5bfc\u6d41\u7ad9", 40),
+    LowQualityDomainRule("chyxx.com", "commercial_report_preview", "\u5546\u4e1a\u62a5\u544a\u9884\u89c8/\u5bfc\u6d41\u7ad9", 40),
+    LowQualityDomainRule("huaon.com", "commercial_report_preview", "\u5546\u4e1a\u62a5\u544a\u9884\u89c8/\u5bfc\u6d41\u7ad9", 40),
+)
+TRUSTED_SITE_KEYWORDS = (
+    "\u653f\u5e9c",
+    "\u7edf\u8ba1",
+    "\u534f\u4f1a",
+    "\u7814\u7a76\u9662",
+    "\u4ea4\u6613\u6240",
+    "\u516c\u544a",
+    "government",
+    "ministry",
+    "statistics",
+    "association",
+    "institute",
+    "exchange",
+    "regulatory",
+)
+TRUSTED_BOOST_DOMAINS = ("miit.gov.cn", "stats.gov.cn", "caam.org.cn", "cpcaauto.com", "ndrc.gov.cn", "gov.cn")
+CANDIDATE_STATUS_SORT_PRIORITY = {
+    SourceDiscoveryCandidateStatus.IMPORTED: 0,
+    SourceDiscoveryCandidateStatus.CANDIDATE: 0,
+    SourceDiscoveryCandidateStatus.DUPLICATE: 1,
+    SourceDiscoveryCandidateStatus.FAILED: 2,
+    SourceDiscoveryCandidateStatus.SKIPPED: 3,
+    SourceDiscoveryCandidateStatus.BLOCKED: 4,
+}
 
 
 @dataclass(frozen=True)
@@ -51,6 +128,17 @@ class DiscoveryCandidateInput:
     status: SourceDiscoveryCandidateStatus
     import_error: str | None
     raw_candidate: dict
+    quality_metadata: dict
+
+
+@dataclass(frozen=True)
+class CandidateQualityAssessment:
+    score: int
+    tier: SourceTier
+    license_status: LicenseStatus
+    status: SourceDiscoveryCandidateStatus
+    import_error: str | None
+    metadata: dict
 
 
 @dataclass(frozen=True)
@@ -88,11 +176,12 @@ class SourceDiscoveryService:
 
     def list_candidates(self, task_id: UUID) -> list[SourceDiscoveryCandidate]:
         self._get_task(task_id)
-        return list(
+        candidates = list(
             self.session.scalars(
                 select(SourceDiscoveryCandidate).where(SourceDiscoveryCandidate.task_id == task_id).order_by(desc(SourceDiscoveryCandidate.created_at))
             ).all()
         )
+        return sort_stored_candidates(candidates)
 
     def discover(self, task_id: UUID, payload: SourceDiscoveryRequest) -> DiscoveryResult:
         task = self._get_ready_task(task_id)
@@ -120,13 +209,13 @@ class SourceDiscoveryService:
         self.session.flush()
 
         try:
-            response = bocha_web_search(
+            response = bocha_discovery_search(
                 query=payload.query,
                 freshness=payload.freshness,
                 summary=payload.summary,
                 count=payload.count,
             )
-            candidate_inputs = parse_bocha_candidates(response)
+            candidate_inputs = parse_bocha_candidates(response, query=payload.query)[: payload.count]
         except SourceDiscoveryError as error:
             run.status = SourceDiscoveryRunStatus.FAILED
             run.failed_count = 1
@@ -197,7 +286,7 @@ class SourceDiscoveryService:
                 duplicate_count += 1
                 candidate.import_error = "该候选来源已导入。"
                 continue
-            if candidate.status == SourceDiscoveryCandidateStatus.BLOCKED:
+            if candidate.status in {SourceDiscoveryCandidateStatus.BLOCKED, SourceDiscoveryCandidateStatus.SKIPPED}:
                 failed_count += 1
                 candidate.import_error = candidate.import_error or "该候选来源不符合公开 URL 接入规则。"
                 continue
@@ -356,6 +445,7 @@ class SourceDiscoveryService:
                 candidate_metadata={
                     "generator_version": DISCOVERY_GENERATOR_VERSION,
                     "provider": run.provider.value,
+                    "quality": item.quality_metadata,
                     "discovered_at": utc_now_iso(),
                 },
                 created_by=created_by,
@@ -383,6 +473,7 @@ class SourceDiscoveryService:
             **existing_candidate.candidate_metadata,
             "generator_version": DISCOVERY_GENERATOR_VERSION,
             "provider": run.provider.value,
+            "quality": item.quality_metadata,
             "rediscovered_at": utc_now_iso(),
         }
         self.session.flush()
@@ -454,7 +545,67 @@ def bocha_web_search(*, query: str, freshness: str | None, summary: bool, count:
     return body
 
 
-def parse_bocha_candidates(response: dict) -> list[DiscoveryCandidateInput]:
+def bocha_discovery_search(*, query: str, freshness: str | None, summary: bool, count: int) -> dict:
+    responses = [
+        {
+            "kind": "main",
+            "query": query,
+            "response": bocha_web_search(query=query, freshness=freshness, summary=summary, count=count),
+        }
+    ]
+    failures: list[dict] = []
+    boost_count = max(1, min(3, count // 2))
+    for boost_query in build_trusted_boost_queries(query):
+        try:
+            responses.append(
+                {
+                    "kind": "trusted_domain_boost",
+                    "query": boost_query,
+                    "response": bocha_web_search(query=boost_query, freshness=freshness, summary=summary, count=boost_count),
+                }
+            )
+        except SourceDiscoveryError as error:
+            failures.append({"query": boost_query, "error": str(error), "status_code": error.status_code})
+    return merge_bocha_discovery_responses(responses, failures)
+
+
+def build_trusted_boost_queries(query: str) -> list[str]:
+    lowered = query.lower()
+    if "site:" in lowered:
+        return []
+    return [f"site:{domain} {query}" for domain in TRUSTED_BOOST_DOMAINS]
+
+
+def merge_bocha_discovery_responses(responses: list[dict], failures: list[dict]) -> dict:
+    merged_values: list[dict] = []
+    seen_urls: set[str] = set()
+    for response_item in responses:
+        response = response_item["response"]
+        for candidate in read_candidate_values(response):
+            if not isinstance(candidate, dict):
+                continue
+            url = read_first_string(candidate, ["url", "link", "displayUrl"])
+            if not url:
+                continue
+            normalized_url = normalize_url(url)
+            if normalized_url in seen_urls:
+                continue
+            seen_urls.add(normalized_url)
+            merged_values.append({**candidate, "_discovery_query": response_item["query"], "_discovery_query_kind": response_item["kind"]})
+
+    main_response = responses[0]["response"] if responses else {}
+    return {
+        "webPages": {"value": merged_values},
+        "summary": read_bocha_search_summary(main_response),
+        "source_discovery": {
+            "strategy": "main_plus_trusted_domain_boosts",
+            "queries": [{"kind": item["kind"], "query": item["query"]} for item in responses],
+            "boost_failures": failures,
+        },
+    }
+
+
+def parse_bocha_candidates(response: dict, *, query: str = "") -> list[DiscoveryCandidateInput]:
     values = read_candidate_values(response)
     candidates: list[DiscoveryCandidateInput] = []
     seen_urls: set[str] = set()
@@ -474,7 +625,16 @@ def parse_bocha_candidates(response: dict) -> list[DiscoveryCandidateInput]:
         snippet = read_first_string(item, ["snippet", "description"])
         summary = read_first_string(item, ["summary", "pageSummary"])
         published_at = parse_datetime(read_first_string(item, ["datePublished", "dateLastCrawled", "published_at", "publishedAt"]))
-        tier, license_status = infer_source_policy(normalized_url, site_name)
+        assessment = assess_candidate_quality(
+            index=index,
+            query=query,
+            normalized_url=normalized_url,
+            site_name=site_name,
+            title=title,
+            snippet=snippet,
+            summary=summary,
+            block_reason=block_reason,
+        )
         candidates.append(
             DiscoveryCandidateInput(
                 title=title[:500],
@@ -485,15 +645,16 @@ def parse_bocha_candidates(response: dict) -> list[DiscoveryCandidateInput]:
                 summary=summary,
                 published_at=published_at,
                 rank=index,
-                score=score_candidate(index=index, tier=tier, block_reason=block_reason),
-                source_tier_hint=tier,
-                license_status_hint=license_status,
-                status=SourceDiscoveryCandidateStatus.BLOCKED if block_reason else SourceDiscoveryCandidateStatus.CANDIDATE,
-                import_error=block_reason,
+                score=assessment.score,
+                source_tier_hint=assessment.tier,
+                license_status_hint=assessment.license_status,
+                status=assessment.status,
+                import_error=assessment.import_error,
                 raw_candidate=safe_raw_response(item),
+                quality_metadata=assessment.metadata,
             )
         )
-    return candidates
+    return rerank_candidate_inputs(candidates)
 
 
 def read_candidate_values(response: dict) -> list:
@@ -524,6 +685,236 @@ def read_first_string(record: object, keys: list[str]) -> str | None:
         if isinstance(value, str) and value.strip():
             return value.strip()
     return None
+
+
+def assess_candidate_quality(
+    *,
+    index: int,
+    query: str,
+    normalized_url: str,
+    site_name: str | None,
+    title: str,
+    snippet: str | None,
+    summary: str | None,
+    block_reason: str | None,
+) -> CandidateQualityAssessment:
+    profile = classify_source_profile(normalized_url, site_name)
+    relevance_score = score_query_relevance(query, " ".join([title, site_name or "", snippet or "", summary or ""]))
+    rank_score = max(0, 45 - (index - 1) * 3)
+    score = clamp_score(rank_score + profile["score_bonus"] + relevance_score - profile["penalty"])
+    status = SourceDiscoveryCandidateStatus.CANDIDATE
+    import_error = None
+    penalties = list(profile["penalties"])
+
+    if block_reason:
+        status = SourceDiscoveryCandidateStatus.BLOCKED
+        score = 0
+        import_error = block_reason
+        penalties.append(block_reason)
+    elif profile["skip"]:
+        status = SourceDiscoveryCandidateStatus.SKIPPED
+        score = min(score, 35)
+        import_error = LOW_QUALITY_SKIP_REASON
+    elif relevance_score == 0 and profile["tier"] in {SourceTier.TIER_3, SourceTier.TIER_4}:
+        score = max(0, score - 10)
+        penalties.append("\u4e0e\u641c\u7d22\u8bcd\u4e3b\u9898\u5339\u914d\u8f83\u5f31")
+
+    metadata = {
+        "profile": profile["profile"],
+        "label": profile["label"],
+        "domain": profile["host"],
+        "signals": [*profile["signals"], *relevance_signals(relevance_score)],
+        "penalties": penalties,
+        "recommendation": recommendation_for_quality_status(status, profile["label"]),
+        "score_breakdown": {
+            "rank": rank_score,
+            "source_trust": profile["score_bonus"] - profile["penalty"],
+            "query_relevance": relevance_score,
+            "final": score,
+        },
+    }
+    return CandidateQualityAssessment(
+        score=score,
+        tier=profile["tier"],
+        license_status=profile["license_status"],
+        status=status,
+        import_error=import_error,
+        metadata=metadata,
+    )
+
+
+def classify_source_profile(url: str, site_name: str | None) -> dict:
+    policy = match_whitelist_policy(url)
+    host = hostname_from_url(url)
+    if policy is not None:
+        return {
+            "profile": "official" if policy.tier == SourceTier.TIER_1 else "trusted_database",
+            "label": "\u5b98\u65b9/\u767d\u540d\u5355\u6765\u6e90",
+            "host": host,
+            "tier": policy.tier,
+            "license_status": policy.license_status,
+            "score_bonus": 45 if policy.tier == SourceTier.TIER_1 else 30,
+            "penalty": 0,
+            "signals": ["\u547d\u4e2d\u6765\u6e90\u767d\u540d\u5355"],
+            "penalties": [],
+            "skip": False,
+        }
+
+    for rule in TRUSTED_DOMAIN_RULES:
+        if host_matches(host, rule.domain):
+            return {
+                "profile": rule.profile,
+                "label": rule.label,
+                "host": host,
+                "tier": rule.tier,
+                "license_status": LicenseStatus.PUBLIC,
+                "score_bonus": rule.score_bonus,
+                "penalty": 0,
+                "signals": ["\u547d\u4e2d\u9ad8\u53ef\u4fe1\u57df\u540d"],
+                "penalties": [],
+                "skip": False,
+            }
+
+    if host.endswith(".gov.cn") or host.endswith(".gov"):
+        return {
+            "profile": "official",
+            "label": "\u5b98\u65b9/\u76d1\u7ba1\u6765\u6e90",
+            "host": host,
+            "tier": SourceTier.TIER_1,
+            "license_status": LicenseStatus.PUBLIC,
+            "score_bonus": 42,
+            "penalty": 0,
+            "signals": ["\u653f\u5e9c\u57df\u540d"],
+            "penalties": [],
+            "skip": False,
+        }
+
+    if host.endswith(".edu.cn"):
+        return {
+            "profile": "academic",
+            "label": "\u9ad8\u6821/\u7814\u7a76\u6765\u6e90",
+            "host": host,
+            "tier": SourceTier.TIER_2,
+            "license_status": LicenseStatus.PUBLIC,
+            "score_bonus": 25,
+            "penalty": 0,
+            "signals": ["\u6559\u80b2/\u7814\u7a76\u57df\u540d"],
+            "penalties": [],
+            "skip": False,
+        }
+
+    for rule in LOW_QUALITY_DOMAIN_RULES:
+        if host_matches(host, rule.domain):
+            return {
+                "profile": rule.profile,
+                "label": rule.label,
+                "host": host,
+                "tier": SourceTier.TIER_4,
+                "license_status": LicenseStatus.PUBLIC,
+                "score_bonus": 0,
+                "penalty": rule.penalty,
+                "signals": [],
+                "penalties": [rule.label],
+                "skip": True,
+            }
+
+    site = (site_name or "").lower()
+    if any(keyword.lower() in site for keyword in TRUSTED_SITE_KEYWORDS):
+        return {
+            "profile": "trusted_publisher",
+            "label": "\u53ef\u4fe1\u673a\u6784/\u51fa\u7248\u65b9",
+            "host": host,
+            "tier": SourceTier.TIER_2,
+            "license_status": LicenseStatus.PUBLIC,
+            "score_bonus": 22,
+            "penalty": 0,
+            "signals": ["\u7ad9\u70b9\u540d\u547d\u4e2d\u53ef\u4fe1\u673a\u6784\u5173\u952e\u8bcd"],
+            "penalties": [],
+            "skip": False,
+        }
+
+    return {
+        "profile": "general_web",
+        "label": "\u4e00\u822c\u516c\u5f00\u7f51\u9875",
+        "host": host,
+        "tier": SourceTier.TIER_3,
+        "license_status": LicenseStatus.PUBLIC,
+        "score_bonus": 8,
+        "penalty": 0,
+        "signals": [],
+        "penalties": [],
+        "skip": False,
+    }
+
+
+def rerank_candidate_inputs(candidates: list[DiscoveryCandidateInput]) -> list[DiscoveryCandidateInput]:
+    ordered = sorted(candidates, key=lambda candidate: (status_sort_priority(candidate.status), -candidate.score, candidate.rank))
+    return [
+        replace(
+            candidate,
+            rank=index,
+            quality_metadata={**candidate.quality_metadata, "original_rank": candidate.rank, "reranked_rank": index},
+        )
+        for index, candidate in enumerate(ordered, start=1)
+    ]
+
+
+def sort_stored_candidates(candidates: list[SourceDiscoveryCandidate]) -> list[SourceDiscoveryCandidate]:
+    return sorted(
+        candidates,
+        key=lambda candidate: (
+            candidate.run.created_at if candidate.run else candidate.created_at,
+            -status_sort_priority(candidate.status),
+            candidate.score,
+            -candidate.rank,
+        ),
+        reverse=True,
+    )
+
+
+def score_query_relevance(query: str, text: str) -> int:
+    terms = query_terms(query)
+    if not terms:
+        return 0
+    haystack = normalize_search_text(text)
+    matched = [term for term in terms if normalize_search_text(term) in haystack]
+    return min(15, len(set(matched)) * 5)
+
+
+def query_terms(query: str) -> list[str]:
+    return [term for term in re.split(r"[\s,，;；、|/]+", query.strip().lower()) if len(term) >= 2]
+
+
+def relevance_signals(relevance_score: int) -> list[str]:
+    return ["\u4e0e\u641c\u7d22\u8bcd\u4e3b\u9898\u5339\u914d"] if relevance_score > 0 else []
+
+
+def recommendation_for_quality_status(status: SourceDiscoveryCandidateStatus, label: str) -> str:
+    if status == SourceDiscoveryCandidateStatus.SKIPPED:
+        return LOW_QUALITY_SKIP_REASON
+    if status == SourceDiscoveryCandidateStatus.BLOCKED:
+        return "\u5019\u9009 URL \u4e0d\u7b26\u5408\u516c\u5f00\u8bbf\u95ee\u89c4\u5219\uff0c\u8bf7\u66f4\u6362\u6765\u6e90\u6216\u4e0a\u4f20\u6388\u6743\u6587\u4ef6\u3002"
+    return f"\u5efa\u8bae\u4f18\u5148\u5bfc\u5165\uff1a{label}\u3002"
+
+
+def status_sort_priority(status: SourceDiscoveryCandidateStatus) -> int:
+    return CANDIDATE_STATUS_SORT_PRIORITY.get(status, 9)
+
+
+def hostname_from_url(url: str) -> str:
+    return (urlparse(url).hostname or "").lower()
+
+
+def host_matches(host: str, suffix: str) -> bool:
+    return host == suffix or host.endswith(f".{suffix}")
+
+
+def normalize_search_text(value: str) -> str:
+    return re.sub(r"\s+", "", value.lower())
+
+
+def clamp_score(value: int) -> int:
+    return max(0, min(100, value))
 
 
 def infer_source_policy(url: str, site_name: str | None) -> tuple[SourceTier, LicenseStatus]:

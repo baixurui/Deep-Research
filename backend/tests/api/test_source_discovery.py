@@ -40,6 +40,72 @@ def fake_bocha_response() -> dict:
     }
 
 
+def fake_mixed_quality_bocha_response() -> dict:
+    return {
+        "webPages": {
+            "value": [
+                {
+                    "name": "Downloaded industry report",
+                    "url": "https://max.book118.com/html/2025/0101/123456.shtm",
+                    "siteName": "Book118",
+                    "snippet": "New energy vehicle market report download.",
+                },
+                {
+                    "name": "New energy vehicle policy notice",
+                    "url": "https://www.miit.gov.cn/zwgk/zcwj/wjfb/2025/report.html",
+                    "siteName": "Ministry of Industry and Information Technology",
+                    "snippet": "New energy vehicle policy and industry management notice.",
+                    "datePublished": "2025-02-01T00:00:00Z",
+                },
+                {
+                    "name": "Automobile production and sales data",
+                    "url": "https://www.caam.org.cn/chn/4/cate_39/con_5236823.html",
+                    "siteName": "China Association of Automobile Manufacturers",
+                    "snippet": "New energy vehicle sales and market data.",
+                    "datePublished": "2025-01-20T00:00:00Z",
+                },
+                {
+                    "name": "Self-media market opinion",
+                    "url": "https://www.163.com/dy/article/example.html",
+                    "siteName": "NetEase",
+                    "snippet": "Opinion article about new energy vehicles.",
+                },
+            ]
+        }
+    }
+
+
+def fake_low_quality_only_response() -> dict:
+    return {
+        "webPages": {
+            "value": [
+                {
+                    "name": "Downloaded industry report",
+                    "url": "https://max.book118.com/html/2025/0101/123456.shtm",
+                    "siteName": "Book118",
+                    "snippet": "New energy vehicle market report download.",
+                }
+            ]
+        }
+    }
+
+
+def fake_miit_boost_response() -> dict:
+    return {
+        "webPages": {
+            "value": [
+                {
+                    "name": "New energy vehicle policy notice",
+                    "url": "https://www.miit.gov.cn/zwgk/zcwj/wjfb/2025/report.html",
+                    "siteName": "Ministry of Industry and Information Technology",
+                    "snippet": "New energy vehicle policy and industry management notice.",
+                    "datePublished": "2025-02-01T00:00:00Z",
+                }
+            ]
+        }
+    }
+
+
 def test_discover_sources_with_bocha_persists_run_candidates_artifact_and_log(session, monkeypatch):
     app.dependency_overrides[get_db] = get_test_db(session)
     task = create_confirmed_task(session)
@@ -72,6 +138,59 @@ def test_discover_sources_with_bocha_persists_run_candidates_artifact_and_log(se
     assert artifact.artifact_metadata["run_id"] == body["run"]["run_id"]
     log = session.scalars(select(OperationLog).where(OperationLog.task_id == task.task_id, OperationLog.action == "source_discovery_completed")).one()
     assert log.details["candidate_count"] == 2
+    app.dependency_overrides.clear()
+
+
+def test_discover_sources_reranks_trusted_candidates_and_skips_low_quality_domains(session, monkeypatch):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_confirmed_task(session)
+    monkeypatch.setattr(source_discovery_service, "bocha_web_search", lambda **_: fake_mixed_quality_bocha_response())
+
+    response = client.post(
+        f"/api/v1/research-tasks/{task.task_id}/sources/discover",
+        json={"query": "new energy vehicle market policy", "count": 4, "created_by": "user-1"},
+    )
+
+    assert response.status_code == 201
+    candidates = response.json()["candidates"]
+    assert [candidate["normalized_url"].split("/")[2] for candidate in candidates[:2]] == ["www.miit.gov.cn", "www.caam.org.cn"]
+    low_quality_candidates = {candidate["normalized_url"].split("/")[2]: candidate for candidate in candidates[2:]}
+    assert set(low_quality_candidates) == {"max.book118.com", "www.163.com"}
+    assert candidates[0]["source_tier_hint"] == "tier_1"
+    assert candidates[0]["score"] > candidates[2]["score"]
+    assert candidates[0]["metadata"]["quality"]["profile"] == "official"
+    assert candidates[1]["metadata"]["quality"]["profile"] == "industry_association"
+    assert low_quality_candidates["max.book118.com"]["status"] == "skipped"
+    assert low_quality_candidates["max.book118.com"]["metadata"]["quality"]["profile"] == "low_quality_repository"
+    assert low_quality_candidates["max.book118.com"]["import_error"]
+    assert low_quality_candidates["www.163.com"]["status"] == "skipped"
+    app.dependency_overrides.clear()
+
+
+def test_discover_sources_runs_trusted_domain_boost_queries(session, monkeypatch):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_confirmed_task(session)
+    queries: list[str] = []
+
+    def fake_bocha_search(**kwargs):
+        queries.append(kwargs["query"])
+        if "site:miit.gov.cn" in kwargs["query"]:
+            return fake_miit_boost_response()
+        return fake_low_quality_only_response()
+
+    monkeypatch.setattr(source_discovery_service, "bocha_web_search", fake_bocha_search)
+
+    response = client.post(
+        f"/api/v1/research-tasks/{task.task_id}/sources/discover",
+        json={"query": "new energy vehicle market policy", "count": 4, "created_by": "user-1"},
+    )
+
+    assert response.status_code == 201
+    candidates = response.json()["candidates"]
+    assert candidates[0]["normalized_url"].split("/")[2] == "www.miit.gov.cn"
+    assert candidates[0]["metadata"]["quality"]["profile"] == "official"
+    assert any("site:miit.gov.cn" in query for query in queries)
+    assert any(candidate["status"] == "skipped" for candidate in candidates)
     app.dependency_overrides.clear()
 
 
@@ -196,6 +315,26 @@ def test_import_discovered_source_skips_blocked_candidate(session, monkeypatch):
     assert response.status_code == 201
     assert response.json()["failed_count"] == 1
     assert response.json()["results"] == []
+    app.dependency_overrides.clear()
+
+
+def test_import_discovered_source_skips_quality_rejected_candidate(session, monkeypatch):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_confirmed_task(session)
+    monkeypatch.setattr(source_discovery_service, "bocha_web_search", lambda **_: fake_mixed_quality_bocha_response())
+    discovered = client.post(f"/api/v1/research-tasks/{task.task_id}/sources/discover", json={"query": "new energy vehicle market", "count": 4}).json()
+    skipped_id = next(candidate["candidate_id"] for candidate in discovered["candidates"] if candidate["status"] == "skipped")
+
+    response = client.post(
+        f"/api/v1/research-tasks/{task.task_id}/sources/import-discovered",
+        json={"candidates": [{"candidate_id": skipped_id}], "created_by": "user-1"},
+    )
+
+    assert response.status_code == 201
+    assert response.json()["failed_count"] == 1
+    assert response.json()["results"] == []
+    assert response.json()["candidates"][0]["status"] == "skipped"
+    assert response.json()["candidates"][0]["import_error"]
     app.dependency_overrides.clear()
 
 

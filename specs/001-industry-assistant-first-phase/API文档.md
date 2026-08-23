@@ -866,6 +866,7 @@ API 设计遵循以下原则：
 | `source_tier_hint` | string | 系统推断的来源层级 |
 | `license_status_hint` | string | 系统推断的授权状态 |
 | `import_error` | string/null | 拦截或导入失败原因 |
+| `metadata.quality` | object | F11 候选质量画像、排序信号、原始排名和推荐/降权理由 |
 
 ### 导入候选来源
 
@@ -898,7 +899,8 @@ API 设计遵循以下原则：
 - 发现成功会写入 `source_discovery_snapshot` artifact 和 `source_discovery_completed` 操作日志。
 - 缺少 `BOCHA_API_KEY`、博查请求失败或返回格式异常时，接口返回中文错误，并记录 `failed` 状态的 SourceDiscoveryRun 和 `source_discovery_failed` 操作日志。
 - 候选 URL 会先执行规范化、任务内去重、来源池重复检测和公开 URL 拦截。
-- blocked 候选不能导入；imported 候选再次导入只计入 `duplicate_count`，保留原 `source_id`。
+- blocked 候选不能导入；F11 标记为 skipped 的低质候选也不能导入；imported 候选再次导入只计入 `duplicate_count`，保留原 `source_id`。
+- F11 会使用主查询加可信域名定向召回，并基于官方/监管/协会/交易所域名、白名单命中、站点可信关键词、搜索词匹配度和低质域名惩罚重排候选；候选 `rank` 为重排后排名，`metadata.quality.original_rank` 保留博查原始排名。
 - 博查摘要、snippet 和搜索总结只作为来源线索，不直接写入 Evidence。
 
 ## 16. 错误码
