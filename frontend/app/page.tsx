@@ -10,6 +10,7 @@ import {
   exportFormatLabel,
   qualityReviewStatusBadgeClass,
   qualityReviewStatusLabel,
+  reportTemplateLabel,
   taskStatusBadgeClass,
   taskStatusLabel,
   workspacePoolStatusBadgeClass,
@@ -107,7 +108,7 @@ function TaskCard({ task }: { task: ResearchTaskSummary }) {
             <Badge className={stageBadgeClass(summary.stage)}>{summary.stage_label}</Badge>
           </div>
           <p className="text-sm text-slate-500">
-            {task.region} / {task.time_range}
+            {task.region} / {task.time_range} / {reportTemplateLabel(task.report_template)}
           </p>
           <p className="break-all font-mono text-xs text-slate-400">{task.task_id}</p>
         </div>
@@ -196,7 +197,10 @@ function LatestDeliveryPanel({ tasks }: { tasks: ResearchTaskSummary[] }) {
               <Link key={task.task_id} href={buildTaskDraftPath(task.task_id)} className="block rounded-md border border-slate-100 px-3 py-3 hover:bg-slate-50">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="font-medium text-slate-900">{task.industry_name}</p>
-                  {latest.export_format && <Badge className="bg-blue-50 text-blue-700">{exportFormatLabel(latest.export_format)}</Badge>}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge className="bg-slate-100 text-slate-600">{reportTemplateLabel(task.report_template)}</Badge>
+                    {latest.export_format && <Badge className="bg-blue-50 text-blue-700">{exportFormatLabel(latest.export_format)}</Badge>}
+                  </div>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                   {latest.quality_review_status && (

@@ -13,6 +13,12 @@ class TaskStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class ReportTemplateKey(StrEnum):
+    INDUSTRY_ENTRY = "industry_entry"
+    COMPETITIVE_SCAN = "competitive_scan"
+    POLICY_IMPACT = "policy_impact"
+
+
 class WorkspacePoolStatus(StrEnum):
     EMPTY = "empty"
     READY = "ready"

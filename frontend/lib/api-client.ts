@@ -24,6 +24,7 @@ import type {
   ResearchTask,
   ResearchTaskCreateInput,
   ResearchTaskSummary,
+  ReportTemplate,
   ReportDraftGenerateRequest,
   ReportDraftGenerationResult,
   SharedWorkspace,
@@ -146,6 +147,7 @@ const fieldLabels: Record<string, string> = {
   published_at: "发布日期",
   publisher: "发布机构",
   region: "研究地区",
+  report_template: "报告模板",
   research_goal: "研究目的",
   source_name: "来源名称",
   source_ids: "来源范围",
@@ -327,6 +329,10 @@ export function buildTasksUrl(): string {
   return `${API_PREFIX}/research-tasks`;
 }
 
+export function buildReportTemplatesUrl(): string {
+  return `${API_PREFIX}/report-templates`;
+}
+
 export function buildPlanUrl(planId: string): string {
   return `${API_PREFIX}/research-plans/${encodePathSegment(planId)}`;
 }
@@ -452,6 +458,10 @@ export function createResearchTask(payload: ResearchTaskCreateInput): Promise<Re
 
 export function getResearchTasks(): Promise<ResearchTaskSummary[]> {
   return requestJson<ResearchTaskSummary[]>(buildTasksUrl());
+}
+
+export function getReportTemplates(): Promise<ReportTemplate[]> {
+  return requestJson<ReportTemplate[]>(buildReportTemplatesUrl());
 }
 
 export function getResearchTask(taskId: string): Promise<ResearchTask> {

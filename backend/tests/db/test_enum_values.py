@@ -11,6 +11,7 @@ from app.models.enums import (
     HumanReviewStatus,
     QualityReviewStatus,
     ReportDraftStatus,
+    ReportTemplateKey,
     SourceStatus,
     TaskStatus,
     SourceDiscoveryCandidateStatus,
@@ -31,6 +32,12 @@ def test_task_status_enum_persists_values_not_names():
     column_type = ResearchTask.__table__.c.status.type
 
     assert column_type.enums == [status.value for status in TaskStatus]
+
+
+def test_report_template_enum_persists_values_not_names():
+    column_type = ResearchTask.__table__.c.report_template.type
+
+    assert column_type.enums == [template.value for template in ReportTemplateKey]
 
 
 def test_agent_run_status_enum_persists_values_not_names():

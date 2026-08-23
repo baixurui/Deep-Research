@@ -24,6 +24,8 @@ class DraftSectionRead(SchemaBase):
     evidence_ids: list[UUID] = Field(default_factory=list)
     claims: list[DraftClaimRead] = Field(default_factory=list)
     missing_evidence_note: str | None = None
+    template_subjects: list[str] = Field(default_factory=list)
+    min_evidence: int | None = None
 
 
 class DraftChartSuggestionRead(SchemaBase):
@@ -45,6 +47,7 @@ class DraftChartSuggestionRead(SchemaBase):
     unit: str | None = None
     region: str | None = None
     time_range: str | None = None
+    report_template: str | None = None
 
 
 class ReportDraftRead(SchemaBase):

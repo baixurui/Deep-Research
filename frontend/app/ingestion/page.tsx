@@ -6,7 +6,7 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { ApiError, getResearchTasks } from "../../lib/api-client";
 import { buildTaskIngestionPath, buildTaskPath } from "../../lib/routes";
-import { taskStatusBadgeClass, taskStatusLabel } from "../../lib/status";
+import { reportTemplateLabel, taskStatusBadgeClass, taskStatusLabel } from "../../lib/status";
 import type { ResearchTaskSummary } from "../../lib/types";
 
 const ingestibleStatuses = new Set(["ready_for_ingestion", "ingesting"]);
@@ -63,7 +63,7 @@ export default async function IngestionIndexPage() {
                     <Badge className={taskStatusBadgeClass(task.status)}>{taskStatusLabel(task.status)}</Badge>
                   </div>
                   <p className="mt-1 text-sm text-slate-500">
-                    {task.region} / {task.time_range}
+                    {task.region} / {task.time_range} / {reportTemplateLabel(task.report_template)}
                   </p>
                   <p className="mt-1 truncate font-mono text-xs text-slate-400">{task.task_id}</p>
                 </div>

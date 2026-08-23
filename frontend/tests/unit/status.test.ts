@@ -19,6 +19,9 @@ import {
   qualityReviewStatusLabel,
   reportDraftStatusBadgeClass,
   reportDraftStatusLabel,
+  reportTemplateDescription,
+  reportTemplateLabel,
+  reportTemplateOptions,
   sourceDiscoveryCandidateStatusBadgeClass,
   sourceDiscoveryCandidateStatusLabel,
   sourceDiscoveryRunStatusLabel,
@@ -29,6 +32,14 @@ import {
 } from "../../lib/status";
 
 describe("taskStatusLabel", () => {
+  it("returns report template labels and descriptions", () => {
+    expect(reportTemplateLabel("industry_entry")).toBe("行业进入研究");
+    expect(reportTemplateLabel("competitive_scan")).toBe("竞品扫描");
+    expect(reportTemplateLabel("policy_impact")).toBe("政策影响分析");
+    expect(reportTemplateDescription("policy_impact")).toContain("政策基线");
+    expect(reportTemplateOptions).toHaveLength(3);
+  });
+
   it("returns the Chinese label for waiting_confirmation", () => {
     expect(taskStatusLabel("waiting_confirmation")).toBe("等待确认");
   });

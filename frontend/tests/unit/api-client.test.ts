@@ -26,6 +26,7 @@ import {
   buildPlanUrl,
   buildQualityReviewRunUrl,
   buildQualityReviewsForDraftUrl,
+  buildReportTemplatesUrl,
   buildSourceDiscoverUrl,
   buildSourceDiscoveryCandidatesUrl,
   buildSourceDiscoveryRunsUrl,
@@ -39,6 +40,10 @@ describe("api-client URL builders", () => {
   it("builds a research task URL", () => {
     expect(buildTasksUrl()).toBe("/api/v1/research-tasks");
     expect(buildTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001");
+  });
+
+  it("builds a report templates URL", () => {
+    expect(buildReportTemplatesUrl()).toBe("/api/v1/report-templates");
   });
 
   it("builds a research plan URL", () => {

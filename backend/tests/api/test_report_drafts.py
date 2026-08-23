@@ -44,7 +44,7 @@ def get_test_db(session):
     return _get_db
 
 
-def create_task_with_workspace(session, *, plan_status: PlanStatus = PlanStatus.CONFIRMED) -> ResearchTask:
+def create_task_with_workspace(session, *, plan_status: PlanStatus = PlanStatus.CONFIRMED, report_template: str = "industry_entry") -> ResearchTask:
     task = ResearchTask(
         industry_name="新能源汽车",
         region="中国",
@@ -52,6 +52,7 @@ def create_task_with_workspace(session, *, plan_status: PlanStatus = PlanStatus.
         research_goal="评估行业进入机会",
         target_audience="战略团队",
         exclusion_scope="不包含投资建议",
+        report_template=report_template,
         created_by="user-1",
         status=TaskStatus.INGESTING,
     )
@@ -226,6 +227,58 @@ def test_generate_report_draft_creates_versioned_markdown_artifacts_and_updates_
         assert json.loads(archive.read(chart_data_file).decode("utf-8"))["chart_id"] == first_chart["chart_id"]
     if export_path and export_path.exists():
         export_path.unlink()
+    app.dependency_overrides.clear()
+
+
+def test_generate_report_draft_uses_selected_policy_template(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_task_with_workspace(session, report_template="policy_impact")
+    source = create_source(session, task)
+    add_evidence(session, task, source)
+
+    response = client.post(
+        f"/api/v1/research-tasks/{task.task_id}/drafts/generate",
+        json={"created_by": "writer-1", "max_evidence_per_section": 4},
+    )
+
+    assert response.status_code == 201
+    draft = response.json()["draft"]
+    section_ids = {section["section_id"] for section in draft["sections"]}
+    chart_ids = {chart["chart_id"] for chart in draft["chart_suggestions"]}
+
+    assert draft["title"] == "新能源汽车政策影响分析报告初稿"
+    assert draft["metadata"]["report_template"] == "policy_impact"
+    assert draft["metadata"]["template_name"] == "政策影响分析"
+    assert draft["coverage"]["report_template"] == "policy_impact"
+    assert "报告模板：政策影响分析" in draft["markdown"]
+    assert "policy_baseline" in section_ids
+    assert "response_plan" in section_ids
+    assert "policy_timeline" in chart_ids
+    assert "policy_impact_network" in chart_ids
+    assert all(chart["report_template"] == "policy_impact" for chart in draft["chart_suggestions"])
+
+    app.dependency_overrides.clear()
+
+
+def test_report_draft_idempotency_includes_template_key(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    task = create_task_with_workspace(session)
+    source = create_source(session, task)
+    add_evidence(session, task, source)
+
+    first = client.post(f"/api/v1/research-tasks/{task.task_id}/drafts/generate", json={"created_by": "writer-1"})
+    task.report_template = "competitive_scan"
+    session.commit()
+    second = client.post(f"/api/v1/research-tasks/{task.task_id}/drafts/generate", json={"created_by": "writer-1"})
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert first.json()["created"] is True
+    assert second.json()["created"] is True
+    assert second.json()["draft"]["version"] == 2
+    assert second.json()["draft"]["metadata"]["report_template"] == "competitive_scan"
+    assert "竞品格局与玩家分层" in {section["title"] for section in second.json()["draft"]["sections"]}
+
     app.dependency_overrides.clear()
 
 

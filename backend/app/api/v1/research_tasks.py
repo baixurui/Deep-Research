@@ -42,6 +42,7 @@ def get_research_task(task_id: UUID, db: Session = Depends(get_db)) -> ResearchT
         "research_goal": task.research_goal,
         "target_audience": task.target_audience,
         "exclusion_scope": task.exclusion_scope,
+        "report_template": task.report_template,
         "created_by": task.created_by,
         "status": task.status,
     })

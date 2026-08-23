@@ -9,6 +9,8 @@ export type TaskStatus =
   | "blocked_by_missing_input"
   | "cancelled";
 
+export type ReportTemplateKey = "industry_entry" | "competitive_scan" | "policy_impact";
+
 export type PlanStatus =
   | "draft"
   | "waiting_confirmation"
@@ -67,12 +69,14 @@ export interface ResearchTaskCreateInput {
   research_goal: string;
   target_audience: string;
   exclusion_scope: string;
+  report_template?: ReportTemplateKey;
   created_by: string;
 }
 
 export interface ResearchTask extends ResearchTaskCreateInput {
   task_id: string;
   workspace_id: string | null;
+  report_template: ReportTemplateKey;
   status: TaskStatus;
 }
 
@@ -337,6 +341,8 @@ export interface DraftSection {
   evidence_ids: string[];
   claims: DraftClaim[];
   missing_evidence_note: string | null;
+  template_subjects?: string[];
+  min_evidence?: number | null;
 }
 
 export interface DraftChartSuggestion {
@@ -358,6 +364,7 @@ export interface DraftChartSuggestion {
   unit: string | null;
   region: string | null;
   time_range: string | null;
+  report_template?: string | null;
 }
 
 export interface ResearchReportDraft {
@@ -630,10 +637,29 @@ export interface ResearchTaskSummary {
   industry_name: string;
   region: string;
   time_range: string;
+  report_template: ReportTemplateKey;
   status: TaskStatus;
   created_at: string | null;
   updated_at: string | null;
   workflow_summary: ResearchTaskWorkflowSummary;
+}
+
+export interface ReportTemplateSection {
+  section_id: string;
+  title: string;
+  subjects: string[];
+  min_evidence: number;
+}
+
+export interface ReportTemplate {
+  key: ReportTemplateKey;
+  name: string;
+  description: string;
+  title_suffix: string;
+  version: string;
+  recommended_subjects: string[];
+  sections: ReportTemplateSection[];
+  chart_recipe_ids: string[];
 }
 
 export interface TaskWorkflowCounts {

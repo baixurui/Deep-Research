@@ -106,6 +106,7 @@ class ResearchTaskService:
             "industry_name": task.industry_name,
             "region": task.region,
             "time_range": task.time_range,
+            "report_template": task.report_template,
             "status": task.status,
             "created_at": task.created_at,
             "updated_at": task.updated_at,

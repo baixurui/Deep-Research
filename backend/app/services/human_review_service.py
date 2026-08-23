@@ -24,6 +24,7 @@ from app.models.report_draft import ReportDraft
 from app.models.research_task import ResearchTask
 from app.models.review_record import ReviewRecord
 from app.models.workspace_artifact import WorkspaceArtifact
+from app.services.report_template_catalog import get_report_template
 from app.services.report_draft_service import chart_artifact_metadata, chart_asset_url, render_markdown, strip_chart_asset_fields, trim_sentence, write_chart_asset_files
 from app.services.source_ingestion_service import resolve_storage_root
 
@@ -96,6 +97,8 @@ class HumanReviewService:
     ) -> HumanReviewRevisionSummary:
         task = self._get_ready_task(task_id)
         source_draft = self._get_draft(task_id, draft_id)
+        if source_draft.draft_metadata.get("report_template"):
+            task.report_template = get_report_template(source_draft.draft_metadata.get("report_template")).key
         quality_review = self._resolve_quality_review(task_id, source_draft.draft_id, quality_review_id)
         selected_section = self._resolve_section(source_draft, section_id, quality_review)
         original_section = deepcopy(selected_section)

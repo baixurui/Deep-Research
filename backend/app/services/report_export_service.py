@@ -1359,6 +1359,7 @@ def task_snapshot(task: ResearchTask) -> dict:
         "research_goal": task.research_goal,
         "target_audience": task.target_audience,
         "exclusion_scope": task.exclusion_scope,
+        "report_template": task.report_template.value,
         "status": task.status.value,
         "created_by": task.created_by,
         "created_at": iso_or_none(task.created_at),

@@ -7,6 +7,7 @@ from app.api.v1.health import router as health_router
 from app.api.v1.human_reviews import router as human_reviews_router
 from app.api.v1.jobs import router as jobs_router
 from app.api.v1.quality_reviews import router as quality_reviews_router
+from app.api.v1.report_templates import router as report_templates_router
 from app.api.v1.research_plans import router as research_plans_router
 from app.api.v1.research_tasks import router as research_tasks_router
 from app.api.v1.report_exports import router as report_exports_router
@@ -17,6 +18,7 @@ from app.api.v1.sources import router as sources_router
 api_router = APIRouter()
 api_router.include_router(health_router)
 api_router.include_router(jobs_router)
+api_router.include_router(report_templates_router)
 api_router.include_router(research_tasks_router)
 api_router.include_router(agent_runs_router)
 api_router.include_router(research_plans_router)

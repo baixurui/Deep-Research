@@ -3,7 +3,17 @@ from uuid import UUID
 
 from pydantic import Field
 
-from app.models.enums import ExportFormat, ExportStatus, PlanStatus, QualityReviewStatus, ReportDraftStatus, TaskStatus, WorkspaceInitStatus, WorkspacePoolStatus
+from app.models.enums import (
+    ExportFormat,
+    ExportStatus,
+    PlanStatus,
+    QualityReviewStatus,
+    ReportDraftStatus,
+    ReportTemplateKey,
+    TaskStatus,
+    WorkspaceInitStatus,
+    WorkspacePoolStatus,
+)
 from app.schemas.common import SchemaBase
 
 
@@ -14,6 +24,7 @@ class ResearchTaskCreate(SchemaBase):
     research_goal: str = Field(min_length=1, max_length=2000)
     target_audience: str = Field(min_length=1, max_length=255)
     exclusion_scope: str = Field(min_length=1, max_length=2000)
+    report_template: ReportTemplateKey = ReportTemplateKey.INDUSTRY_ENTRY
     created_by: str = Field(min_length=1, max_length=255)
 
 
@@ -29,6 +40,7 @@ class ResearchTaskListItem(SchemaBase):
     industry_name: str
     region: str
     time_range: str
+    report_template: ReportTemplateKey
     status: TaskStatus
     created_at: datetime | None = None
     updated_at: datetime | None = None
