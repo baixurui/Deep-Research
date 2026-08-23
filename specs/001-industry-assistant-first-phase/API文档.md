@@ -2,7 +2,7 @@
 
 ## 1. 设计原则
 
-本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订和 `F9` 版本导出增量。
+本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订、`F9` 版本导出、`F10` 博查资料发现、`F11` 资料质量增强、`F12` 资料发现导入护栏和 `F13` DOCX 发布级导出增量。
 
 API 设计遵循以下原则：
 
@@ -755,7 +755,7 @@ API 设计遵循以下原则：
 ```json
 {
   "created_by": "local-user",
-  "export_format": "markdown_zip",
+  "export_format": "docx_zip",
   "require_quality_passed": true,
   "include_citations": true,
   "include_quality_review": true,
@@ -781,7 +781,7 @@ API 设计遵循以下原则：
 | `quality_review_id` | uuid/null | 绑定的最新质量门禁记录 |
 | `human_review_id` | uuid/null | 绑定的人审修订记录 |
 | `status` | string | `ready` 或 `failed` |
-| `export_format` | string | 当前为 `markdown_zip` |
+| `export_format` | string | `docx_zip` / `markdown_zip` |
 | `package_path` | string/null | 后端本地 ZIP 文件路径 |
 | `package_size_bytes` | number | ZIP 文件大小 |
 | `package_checksum` | string/null | ZIP 文件 SHA256 |
@@ -801,10 +801,12 @@ API 设计遵循以下原则：
 - 创建导出前要求任务、报告草稿存在且 Shared Workspace 已就绪。
 - 默认 `require_quality_passed=true`，正式导出必须绑定当前草稿最新且状态为 `passed` 的质量门禁记录。
 - 允许 `require_quality_passed=false` 创建非正式草稿包，但 manifest 会标记 `formal_export=false`。
-- ZIP 固定包含 `report.md`、`manifest.json`、`draft.json` 和 `task.json`。
+- `export_format=markdown_zip` 时，ZIP 固定包含 `report.md`、`manifest.json`、`draft.json` 和 `task.json`。
+- `export_format=docx_zip` 时，ZIP 固定包含 `report.docx`、`report.md`、`manifest.json`、`draft.json` 和 `task.json`；其中 `report.docx` 为合法 Office Open XML 文档。
 - 勾选对应选项后，ZIP 还会包含 `citations.json`、`quality-review.json`、`human-review.json`、`evidence.json` 和 `sources.json`。
+- `manifest.deliverables` 会声明主交付文件；`included_artifacts` 中 `report.docx` 的 `kind` 为 `report_docx`。
 - 创建成功后写入 `version_export_package` artifact 和 `version_export_created` 操作日志。
-- ZIP 文件写入后端 `storage/exports/{task_id}/report-v{version}-{export_id}.zip`，该目录不进入 Git。
+- ZIP 文件写入后端 `storage/exports/{task_id}/`，`markdown_zip` 文件名为 `report-v{version}-{export_id}.zip`，`docx_zip` 文件名为 `report-v{version}-docx-{export_id}.zip`，该目录不进入 Git。
 
 ---
 

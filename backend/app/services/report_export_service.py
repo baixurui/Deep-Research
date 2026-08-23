@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from uuid import UUID, uuid4
+from xml.sax.saxutils import escape as xml_escape
 
 from sqlalchemy import desc, or_, select
 from sqlalchemy.orm import Session
@@ -25,7 +28,9 @@ from app.models.workspace_artifact import WorkspaceArtifact
 from app.services.citation_trace_service import evidence_snapshot, source_snapshot
 from app.services.source_ingestion_service import resolve_storage_root
 
-EXPORT_GENERATOR_VERSION = "traceable_version_export_v1"
+EXPORT_GENERATOR_VERSION = "traceable_version_export_v2"
+SUPPORTED_EXPORT_FORMATS = {ExportFormat.MARKDOWN_ZIP, ExportFormat.DOCX_ZIP}
+ExportFileContent = str | bytes
 
 
 @dataclass(frozen=True)
@@ -83,7 +88,7 @@ class ReportExportService:
     def create_export(self, task_id: UUID, draft_id: UUID, *, options: ExportOptions, created_by: str = "local-user") -> ReportExportSummary:
         task = self._get_ready_task(task_id)
         draft = self._get_draft(task_id, draft_id)
-        if options.export_format != ExportFormat.MARKDOWN_ZIP:
+        if options.export_format not in SUPPORTED_EXPORT_FORMATS:
             raise ReportExportError("暂不支持该导出格式。", status_code=400)
 
         quality_review = self._latest_quality_review(task_id, draft.draft_id)
@@ -99,7 +104,7 @@ class ReportExportService:
         sources = self._load_sources_for_export(task_id, traces, evidence)
         export_id = uuid4()
         created_at = utc_now_iso()
-        package_path = self._package_path(task_id, draft.version, export_id)
+        package_path = self._package_path(task_id, draft.version, export_id, options.export_format)
 
         manifest = build_manifest(
             export_id=export_id,
@@ -123,6 +128,7 @@ class ReportExportService:
             human_review=human_review if options.include_human_review else None,
             evidence=evidence if options.include_evidence else [],
             sources=sources if options.include_sources else [],
+            options=options,
         )
         package_path.parent.mkdir(parents=True, exist_ok=True)
         write_zip_package(package_path, files)
@@ -246,8 +252,11 @@ class ReportExportService:
         source_by_id = {str(item.source_id): item for item in self.session.scalars(statement).all()}
         return [source_by_id[source_id] for source_id in source_ids if source_id in source_by_id]
 
-    def _package_path(self, task_id: UUID, draft_version: int, export_id: UUID) -> Path:
-        return resolve_storage_root() / "exports" / str(task_id) / f"report-v{draft_version}-{export_id}.zip"
+    def _package_path(self, task_id: UUID, draft_version: int, export_id: UUID, export_format: ExportFormat) -> Path:
+        filename = f"report-v{draft_version}-{export_id}.zip"
+        if export_format == ExportFormat.DOCX_ZIP:
+            filename = f"report-v{draft_version}-docx-{export_id}.zip"
+        return resolve_storage_root() / "exports" / str(task_id) / filename
 
     def _write_export_artifact(self, task: ResearchTask, draft: ReportDraft, export: ExportRecord) -> WorkspaceArtifact:
         artifact = WorkspaceArtifact(
@@ -349,6 +358,7 @@ def build_manifest(
             "evidence_count": len(evidence) if options.include_evidence else 0,
             "source_count": len(sources) if options.include_sources else 0,
         },
+        "deliverables": deliverables_for_export_format(options.export_format),
         "options": export_options_dict(options),
     }
 
@@ -363,13 +373,16 @@ def build_zip_files(
     human_review: HumanReview | None,
     evidence: list[Evidence],
     sources: list[Source],
-) -> dict[str, str]:
-    files = {
+    options: ExportOptions,
+) -> dict[str, ExportFileContent]:
+    files: dict[str, ExportFileContent] = {
         "report.md": draft.markdown,
         "manifest.json": json_dump(manifest),
         "draft.json": json_dump(draft_snapshot(draft)),
         "task.json": json_dump(task_snapshot(task)),
     }
+    if options.export_format == ExportFormat.DOCX_ZIP:
+        files["report.docx"] = build_docx_report(task=task, draft=draft, created_at=manifest["created_at"])
     if traces:
         files["citations.json"] = json_dump([citation_snapshot(trace) for trace in traces])
     if quality_review is not None:
@@ -383,19 +396,24 @@ def build_zip_files(
     return files
 
 
-def write_zip_package(path: Path, files: dict[str, str]) -> None:
+def write_zip_package(path: Path, files: dict[str, ExportFileContent]) -> None:
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, content in files.items():
             archive.writestr(name, content)
 
 
-def included_artifact_entries(files: dict[str, str]) -> list[dict]:
-    return [{"path": name, "kind": artifact_kind_for_file(name), "size_bytes": len(content.encode("utf-8"))} for name, content in files.items()]
+def included_artifact_entries(files: dict[str, ExportFileContent]) -> list[dict]:
+    return [{"path": name, "kind": artifact_kind_for_file(name), "size_bytes": export_file_size(content)} for name, content in files.items()]
+
+
+def export_file_size(content: ExportFileContent) -> int:
+    return len(content) if isinstance(content, bytes) else len(content.encode("utf-8"))
 
 
 def artifact_kind_for_file(name: str) -> str:
     return {
         "report.md": "report_markdown",
+        "report.docx": "report_docx",
         "manifest.json": "export_manifest",
         "draft.json": "draft_snapshot",
         "task.json": "task_snapshot",
@@ -405,6 +423,197 @@ def artifact_kind_for_file(name: str) -> str:
         "evidence.json": "evidence_snapshot",
         "sources.json": "source_snapshot",
     }.get(name, "export_file")
+
+
+def deliverables_for_export_format(export_format: ExportFormat) -> list[dict]:
+    if export_format == ExportFormat.DOCX_ZIP:
+        return [
+            {"path": "report.docx", "kind": "report_docx", "description": "可直接打开的 DOCX 发布稿。"},
+            {"path": "report.md", "kind": "report_markdown", "description": "与 DOCX 同源的 Markdown 正文。"},
+        ]
+    return [{"path": "report.md", "kind": "report_markdown", "description": "Markdown 报告正文。"}]
+
+
+def build_docx_report(*, task: ResearchTask, draft: ReportDraft, created_at: str) -> bytes:
+    files = {
+        "[Content_Types].xml": docx_content_types_xml(),
+        "_rels/.rels": docx_package_relationships_xml(),
+        "docProps/core.xml": docx_core_properties_xml(task=task, draft=draft, created_at=created_at),
+        "docProps/app.xml": docx_app_properties_xml(),
+        "word/document.xml": docx_document_xml(task=task, draft=draft),
+        "word/_rels/document.xml.rels": docx_document_relationships_xml(),
+        "word/styles.xml": docx_styles_xml(),
+    }
+    buffer = BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    return buffer.getvalue()
+
+
+def docx_content_types_xml() -> str:
+    return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+  <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
+  <Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>
+</Types>"""
+
+
+def docx_package_relationships_xml() -> str:
+    return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>
+  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>
+</Relationships>"""
+
+
+def docx_document_relationships_xml() -> str:
+    return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>"""
+
+
+def docx_core_properties_xml(*, task: ResearchTask, draft: ReportDraft, created_at: str) -> str:
+    return f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <dc:title>{xml_text(draft.title)}</dc:title>
+  <dc:subject>{xml_text(task.industry_name)}</dc:subject>
+  <dc:creator>{xml_text(draft.created_by)}</dc:creator>
+  <cp:keywords>行业研究;资料证据;质量门禁</cp:keywords>
+  <dcterms:created xsi:type="dcterms:W3CDTF">{xml_text(created_at)}</dcterms:created>
+  <dcterms:modified xsi:type="dcterms:W3CDTF">{xml_text(created_at)}</dcterms:modified>
+</cp:coreProperties>"""
+
+
+def docx_app_properties_xml() -> str:
+    return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">
+  <Application>Industry Research Assistant</Application>
+</Properties>"""
+
+
+def docx_styles_xml() -> str:
+    return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
+    <w:name w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr><w:spacing w:after="160" w:line="360" w:lineRule="auto"/></w:pPr>
+    <w:rPr><w:rFonts w:ascii="Microsoft YaHei" w:eastAsia="Microsoft YaHei" w:hAnsi="Microsoft YaHei"/><w:sz w:val="22"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Title">
+    <w:name w:val="Title"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr><w:jc w:val="center"/><w:spacing w:after="360"/></w:pPr>
+    <w:rPr><w:b/><w:rFonts w:ascii="Microsoft YaHei" w:eastAsia="Microsoft YaHei" w:hAnsi="Microsoft YaHei"/><w:sz w:val="36"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading1">
+    <w:name w:val="heading 1"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr><w:spacing w:before="280" w:after="160"/><w:outlineLvl w:val="0"/></w:pPr>
+    <w:rPr><w:b/><w:sz w:val="30"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading2">
+    <w:name w:val="heading 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr><w:spacing w:before="220" w:after="120"/><w:outlineLvl w:val="1"/></w:pPr>
+    <w:rPr><w:b/><w:sz w:val="26"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading3">
+    <w:name w:val="heading 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr><w:spacing w:before="180" w:after="100"/><w:outlineLvl w:val="2"/></w:pPr>
+    <w:rPr><w:b/><w:sz w:val="24"/></w:rPr>
+  </w:style>
+</w:styles>"""
+
+
+def docx_document_xml(*, task: ResearchTask, draft: ReportDraft) -> str:
+    paragraphs = [
+        docx_paragraph(draft.title, "Title"),
+        docx_paragraph(f"{task.industry_name} | {task.region} | {task.time_range}", "Normal"),
+    ]
+    paragraphs.extend(markdown_to_docx_paragraphs(draft.markdown, title=draft.title))
+    return f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    {''.join(paragraphs)}
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>
+    </w:sectPr>
+  </w:body>
+</w:document>"""
+
+
+def markdown_to_docx_paragraphs(markdown: str, *, title: str) -> list[str]:
+    paragraphs: list[str] = []
+    previous_was_blank = False
+    for raw_line in markdown.splitlines():
+        line = raw_line.strip()
+        if not line:
+            previous_was_blank = True
+            continue
+        heading = markdown_heading(line)
+        if heading is not None:
+            level, text = heading
+            if text == title:
+                continue
+            paragraphs.append(docx_paragraph(clean_markdown_inline(text), f"Heading{min(level, 3)}"))
+            previous_was_blank = False
+            continue
+        bullet = markdown_bullet(line)
+        if bullet is not None:
+            paragraphs.append(docx_paragraph(f"• {clean_markdown_inline(bullet)}", "Normal"))
+            previous_was_blank = False
+            continue
+        if previous_was_blank and paragraphs:
+            paragraphs.append(docx_paragraph("", "Normal"))
+        paragraphs.append(docx_paragraph(clean_markdown_inline(line), "Normal"))
+        previous_was_blank = False
+    return paragraphs
+
+
+def markdown_heading(line: str) -> tuple[int, str] | None:
+    match = re.match(r"^(#{1,6})\s+(.+)$", line)
+    if match is None:
+        return None
+    return len(match.group(1)), match.group(2).strip()
+
+
+def markdown_bullet(line: str) -> str | None:
+    match = re.match(r"^[-*]\s+(.+)$", line)
+    return match.group(1).strip() if match else None
+
+
+def clean_markdown_inline(value: str) -> str:
+    value = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1（\2）", value)
+    return value.replace("**", "").replace("__", "").replace("`", "").strip()
+
+
+def docx_paragraph(text: str, style_id: str) -> str:
+    return f"""<w:p>
+      <w:pPr><w:pStyle w:val="{style_id}"/></w:pPr>
+      <w:r><w:t xml:space="preserve">{xml_text(text)}</w:t></w:r>
+    </w:p>"""
+
+
+def xml_text(value: object) -> str:
+    return xml_escape(str(value), {'"': "&quot;", "'": "&apos;"})
 
 
 def task_snapshot(task: ResearchTask) -> dict:

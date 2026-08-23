@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import { buildExportDownloadUrl, createReportExport, translateApiErrorMessage } from "../lib/api-client";
 import { exportFormatLabel, exportStatusBadgeClass, exportStatusLabel, qualityReviewStatusBadgeClass, qualityReviewStatusLabel } from "../lib/status";
-import type { QualityReviewRunResult, ReportExport, ReportExportCreateResult, ResearchReportDraft } from "../lib/types";
+import type { ExportFormat, QualityReviewRunResult, ReportExport, ReportExportCreateResult, ResearchReportDraft } from "../lib/types";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
@@ -22,6 +22,11 @@ type ReportExportWorkbenchProps = {
 
 type IncludeOption = "include_citations" | "include_quality_review" | "include_human_review" | "include_evidence" | "include_sources";
 
+const exportFormatOptions: Array<{ value: ExportFormat; label: string; icon: ReactNode }> = [
+  { value: "docx_zip", label: "DOCX 发布包", icon: <FileText className="size-4" /> },
+  { value: "markdown_zip", label: "Markdown ZIP", icon: <FileArchive className="size-4" /> }
+];
+
 const includeOptions: Array<{ key: IncludeOption; label: string; icon: ReactNode }> = [
   { key: "include_citations", label: "引用溯源", icon: <FileJson2 className="size-4" /> },
   { key: "include_quality_review", label: "质量门禁", icon: <ShieldCheck className="size-4" /> },
@@ -34,6 +39,7 @@ export function ReportExportWorkbench({ taskId, draft, qualityReviewResult, init
   const router = useRouter();
   const [result, setResult] = useState<ReportExportCreateResult | null>(initialResult);
   const [history, setHistory] = useState<ReportExport[]>(initialHistory);
+  const [exportFormat, setExportFormat] = useState<ExportFormat>("docx_zip");
   const [requireQualityPassed, setRequireQualityPassed] = useState(true);
   const [includeValues, setIncludeValues] = useState<Record<IncludeOption, boolean>>({
     include_citations: true,
@@ -68,13 +74,13 @@ export function ReportExportWorkbench({ taskId, draft, qualityReviewResult, init
     try {
       const nextResult = await createReportExport(taskId, draft.draft_id, {
         created_by: "local-user",
-        export_format: "markdown_zip",
+        export_format: exportFormat,
         require_quality_passed: requireQualityPassed,
         ...includeValues
       });
       setResult(nextResult);
       setHistory((current) => [nextResult.export, ...current.filter((item) => item.export_id !== nextResult.export.export_id)]);
-      setMessage(`已创建 v${draft.version} 版本导出包。`);
+      setMessage(`已创建 v${draft.version} ${exportFormatLabel(exportFormat)}。`);
       router.refresh();
     } catch (error) {
       setErrorMessage(error instanceof Error ? translateApiErrorMessage(error.message) : "版本导出失败，请稍后重试。");
@@ -117,39 +123,61 @@ export function ReportExportWorkbench({ taskId, draft, qualityReviewResult, init
         </div>
 
         <div className="grid gap-4 px-5 py-5 lg:grid-cols-[minmax(0,1fr)_220px]">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {includeOptions.map((option) => (
-              <label key={option.key} className="flex h-12 items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700">
+          <div className="space-y-3">
+            <div className="grid gap-2 sm:grid-cols-2">
+              {exportFormatOptions.map((option) => {
+                const selected = exportFormat === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={`flex h-12 items-center justify-center gap-2 rounded-lg border px-3 text-sm font-medium ${
+                      selected ? "border-blue-300 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                    aria-pressed={selected}
+                    disabled={pending}
+                    onClick={() => setExportFormat(option.value)}
+                  >
+                    {option.icon}
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {includeOptions.map((option) => (
+                <label key={option.key} className="flex h-12 items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="shrink-0 text-slate-500">{option.icon}</span>
+                    <span className="truncate">{option.label}</span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    className="size-4 rounded border-slate-300 text-blue-600"
+                    checked={includeValues[option.key]}
+                    disabled={pending}
+                    onChange={(event) => toggleInclude(option.key, event.target.checked)}
+                  />
+                </label>
+              ))}
+              <label className="flex h-12 items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm text-blue-800">
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="shrink-0 text-slate-500">{option.icon}</span>
-                  <span className="truncate">{option.label}</span>
+                  <ShieldCheck className="size-4 shrink-0" />
+                  <span className="truncate">正式导出门禁</span>
                 </span>
                 <input
                   type="checkbox"
-                  className="size-4 rounded border-slate-300 text-blue-600"
-                  checked={includeValues[option.key]}
+                  className="size-4 rounded border-blue-300 text-blue-600"
+                  checked={requireQualityPassed}
                   disabled={pending}
-                  onChange={(event) => toggleInclude(option.key, event.target.checked)}
+                  onChange={(event) => setRequireQualityPassed(event.target.checked)}
                 />
               </label>
-            ))}
-            <label className="flex h-12 items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm text-blue-800">
-              <span className="flex min-w-0 items-center gap-2">
-                <ShieldCheck className="size-4 shrink-0" />
-                <span className="truncate">正式导出门禁</span>
-              </span>
-              <input
-                type="checkbox"
-                className="size-4 rounded border-blue-300 text-blue-600"
-                checked={requireQualityPassed}
-                disabled={pending}
-                onChange={(event) => setRequireQualityPassed(event.target.checked)}
-              />
-            </label>
+            </div>
           </div>
 
           <Button className="h-12 gap-2 bg-blue-600 hover:bg-blue-700" disabled={pending || !draft || !canExport} onClick={submitExport}>
-            {pending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <FileArchive className="size-4" />}
+            {pending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : exportFormat === "docx_zip" ? <FileText className="size-4" /> : <FileArchive className="size-4" />}
             创建版本包
           </Button>
         </div>
