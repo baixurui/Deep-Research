@@ -5,6 +5,7 @@ import {
   buildCitationTraceUrl,
   buildCitationsForDraftUrl,
   buildDraftForTaskUrl,
+  buildDraftChartUrl,
   buildDraftChartDataUrl,
   buildDraftChartSvgUrl,
   buildDraftGenerateUrl,
@@ -40,7 +41,8 @@ import {
   createReportExport,
   getReportChartRecipes,
   importDiscoveredSources,
-  translateApiErrorMessage
+  translateApiErrorMessage,
+  updateDraftChart
 } from "../../lib/api-client";
 
 afterEach(() => {
@@ -94,6 +96,7 @@ describe("api-client URL builders", () => {
     expect(buildDraftsForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/drafts");
     expect(buildLatestDraftForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/drafts/latest");
     expect(buildDraftForTaskUrl("task_001", "draft_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001");
+    expect(buildDraftChartUrl("task_001", "draft_001", "chart_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/charts/chart_001");
     expect(buildDraftChartSvgUrl("task_001", "draft_001", "chart_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/charts/chart_001/svg");
     expect(buildDraftChartDataUrl("task_001", "draft_001", "chart_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/charts/chart_001/data");
     expect(buildDraftGenerateUrl("task_001")).toBe("/api/v1/research-tasks/task_001/drafts/generate");
@@ -200,6 +203,78 @@ describe("report chart recipe API", () => {
     const requestUrl = new URL(String(fetchMock.mock.calls[0][0]));
     expect(`${requestUrl.pathname}${requestUrl.search}`).toBe("/api/v1/report-chart-recipes?report_template=policy_impact");
     expect(recipes[0].chart_id).toBe("policy_impact_network");
+  });
+});
+
+describe("report chart edit API", () => {
+  it("passes chart edit payloads to the draft chart endpoint", async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          task_id: "task_001",
+          draft_id: "draft_001",
+          chart_id: "chart_001",
+          updated: true,
+          chart: {
+            chart_id: "chart_001",
+            chart_type: "bar",
+            title: "更新后的图表",
+            status: "ready",
+            description: "更新后的说明",
+            evidence_ids: ["evidence_001"],
+            data_points: [],
+            interpretation: {},
+            unit: null,
+            region: null,
+            time_range: null,
+            edit_revision: 1,
+            last_edited_at: "2026-08-23T00:00:00Z",
+            last_edited_by: "local-user",
+            edit_history: []
+          },
+          draft: {
+            draft_id: "draft_001",
+            workspace_id: "workspace_001",
+            task_id: "task_001",
+            version: 1,
+            title: "报告初稿",
+            status: "ready",
+            markdown: "",
+            sections: [],
+            evidence_ids: [],
+            chart_suggestions: [],
+            coverage: {},
+            metadata: {},
+            created_by: "local-user",
+            created_at: "2026-08-23T00:00:00Z",
+            updated_at: "2026-08-23T00:00:00Z"
+          }
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await updateDraftChart("task_001", "draft_001", "chart_001", {
+      title: "更新后的图表",
+      chart_type: "bar",
+      interpretation: { summary: "人工解读" },
+      data_points: [{ evidence_id: "evidence_001", included: true, label: "指标 A", numeric_value: 12 }],
+      edit_note: "用于汇报前复核"
+    });
+
+    const requestUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    const requestBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(`${requestUrl.pathname}${requestUrl.search}`).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/charts/chart_001");
+    expect(fetchMock.mock.calls[0][1]?.method).toBe("PATCH");
+    expect(requestBody).toMatchObject({
+      title: "更新后的图表",
+      chart_type: "bar",
+      interpretation: { summary: "人工解读" },
+      edit_note: "用于汇报前复核",
+      edited_by: "local-user"
+    });
+    expect(requestBody.data_points[0]).toMatchObject({ evidence_id: "evidence_001", included: true, label: "指标 A", numeric_value: 12 });
   });
 });
 

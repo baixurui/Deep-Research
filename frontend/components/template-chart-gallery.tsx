@@ -1,12 +1,36 @@
-import { AlertTriangle, BarChart3, CheckCircle2, Database, Download, FileJson, ImageIcon, Layers3, Lightbulb, LineChart, Network, Table2 } from "lucide-react";
+"use client";
+
+import {
+  AlertTriangle,
+  BarChart3,
+  CheckCircle2,
+  Database,
+  Download,
+  Edit3,
+  FileJson,
+  ImageIcon,
+  Layers3,
+  Lightbulb,
+  LineChart,
+  Loader2,
+  Network,
+  Save,
+  Table2,
+  X
+} from "lucide-react";
 import NextImage from "next/image";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import type { FormEvent, ReactNode, SelectHTMLAttributes } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { buildDraftChartDataUrl, buildDraftChartSvgUrl } from "../lib/api-client";
-import type { DraftChartSuggestion, ReportChartRecipe, ResearchReportDraft } from "../lib/types";
+import { buildDraftChartDataUrl, buildDraftChartSvgUrl, translateApiErrorMessage, updateDraftChart } from "../lib/api-client";
+import type { DraftChartSuggestion, DraftChartType, ReportChartRecipe, ResearchReportDraft } from "../lib/types";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "./ui/dialog";
+import { Input } from "./ui/input";
+import { Textarea } from "./ui/textarea";
 
 type TemplateChartGalleryProps = {
   taskId: string;
@@ -19,6 +43,33 @@ type GalleryItem = {
   chart: DraftChartSuggestion | null;
 };
 
+type ChartPointDraft = {
+  evidence_id: string | null;
+  included: boolean;
+  label: string;
+  value_text: string;
+  numeric_value: string;
+  unit: string;
+  region: string;
+  time_range: string;
+  source_name: string;
+  source_location: string;
+};
+
+type ChartEditState = {
+  title: string;
+  chart_type: DraftChartType;
+  description: string;
+  unit: string;
+  region: string;
+  time_range: string;
+  summary: string;
+  key_observations: string;
+  review_notes: string;
+  edit_note: string;
+  data_points: ChartPointDraft[];
+};
+
 const chartTypeLabels: Record<string, string> = {
   table: "表格",
   line: "折线图",
@@ -26,9 +77,23 @@ const chartTypeLabels: Record<string, string> = {
   network: "关系图"
 };
 
+const chartTypeOptions: DraftChartType[] = ["table", "line", "bar", "network"];
+
 export function TemplateChartGallery({ taskId, draft, recipes }: TemplateChartGalleryProps) {
-  const items = buildGalleryItems(draft, recipes);
+  const router = useRouter();
+  const [currentDraft, setCurrentDraft] = useState<ResearchReportDraft | null>(draft);
+
+  useEffect(() => {
+    setCurrentDraft(draft);
+  }, [draft]);
+
+  const items = useMemo(() => buildGalleryItems(currentDraft, recipes), [currentDraft, recipes]);
   const stats = summarizeGallery(items);
+
+  function chartSaved(nextDraft: ResearchReportDraft) {
+    setCurrentDraft(nextDraft);
+    router.refresh();
+  }
 
   if (recipes.length === 0) {
     return <section className="rounded-xl border border-dashed border-slate-200 bg-white px-5 py-10 text-center text-sm text-slate-400">暂无图表库</section>;
@@ -49,8 +114,8 @@ export function TemplateChartGallery({ taskId, draft, recipes }: TemplateChartGa
             <h2 className="text-sm font-semibold text-slate-900">模板图表库</h2>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Badge className="bg-slate-100 text-slate-600">{recipes.length} 个模板图表</Badge>
-              {draft ? <Badge className="bg-blue-50 text-blue-700">草稿 v{draft.version}</Badge> : <Badge className="bg-amber-50 text-amber-700">等待初稿</Badge>}
-              <Badge className={stats.missing === 0 && draft ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}>
+              {currentDraft ? <Badge className="bg-blue-50 text-blue-700">草稿 v{currentDraft.version}</Badge> : <Badge className="bg-amber-50 text-amber-700">等待初稿</Badge>}
+              <Badge className={stats.missing === 0 && currentDraft ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}>
                 覆盖 {stats.generated}/{stats.total}
               </Badge>
             </div>
@@ -59,7 +124,7 @@ export function TemplateChartGallery({ taskId, draft, recipes }: TemplateChartGa
 
         <div className="grid gap-4 px-5 py-5 xl:grid-cols-2">
           {items.map((item) => (
-            <RecipeCard key={item.recipe.chart_id} taskId={taskId} draft={draft} recipe={item.recipe} chart={item.chart} />
+            <RecipeCard key={item.recipe.chart_id} taskId={taskId} draft={currentDraft} recipe={item.recipe} chart={item.chart} onChartSaved={chartSaved} />
           ))}
         </div>
       </section>
@@ -67,22 +132,40 @@ export function TemplateChartGallery({ taskId, draft, recipes }: TemplateChartGa
   );
 }
 
-function RecipeCard({ taskId, draft, recipe, chart }: { taskId: string; draft: ResearchReportDraft | null; recipe: ReportChartRecipe; chart: DraftChartSuggestion | null }) {
+function RecipeCard({
+  taskId,
+  draft,
+  recipe,
+  chart,
+  onChartSaved
+}: {
+  taskId: string;
+  draft: ResearchReportDraft | null;
+  recipe: ReportChartRecipe;
+  chart: DraftChartSuggestion | null;
+  onChartSaved: (draft: ResearchReportDraft) => void;
+}) {
   const generated = Boolean(draft && chart);
+  const displayTitle = chart?.title ?? recipe.title;
+  const displayDescription = chart?.description ?? recipe.description;
+  const displayType = chart?.chart_type ?? recipe.chart_type;
+  const editRevision = chart?.edit_revision ?? 0;
+
   return (
     <article className="overflow-hidden rounded-lg border border-slate-200 bg-white">
       <div className="border-b border-slate-100 bg-slate-50 px-4 py-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <ChartTypeBadge chartType={recipe.chart_type} />
+              <ChartTypeBadge chartType={displayType} />
               <Badge className={generated ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}>{generated ? "已生成" : "待补数据"}</Badge>
+              {editRevision > 0 && <Badge className="bg-indigo-50 text-indigo-700">已编辑 v{editRevision}</Badge>}
             </div>
-            <h3 className="mt-3 break-words text-sm font-semibold leading-6 text-slate-900">{recipe.title}</h3>
+            <h3 className="mt-3 break-words text-sm font-semibold leading-6 text-slate-900">{displayTitle}</h3>
           </div>
-          <ChartTypeIcon chartType={recipe.chart_type} />
+          <ChartTypeIcon chartType={displayType} />
         </div>
-        <p className="mt-2 text-xs leading-5 text-slate-500">{recipe.description}</p>
+        <p className="mt-2 text-xs leading-5 text-slate-500">{displayDescription}</p>
       </div>
 
       {draft && chart ? (
@@ -136,6 +219,7 @@ function RecipeCard({ taskId, draft, recipe, chart }: { taskId: string; draft: R
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {draft && chart ? (
             <>
+              <ChartEditDialog taskId={taskId} draft={draft} chart={chart} onSaved={onChartSaved} />
               <Button asChild variant="outline" size="sm" className="gap-2">
                 <Link href={chart.preview_url ?? buildDraftChartSvgUrl(taskId, draft.draft_id, chart.chart_id)} target="_blank">
                   <ImageIcon className="size-4" />
@@ -165,8 +249,232 @@ function RecipeCard({ taskId, draft, recipe, chart }: { taskId: string; draft: R
   );
 }
 
+function ChartEditDialog({
+  taskId,
+  draft,
+  chart,
+  onSaved
+}: {
+  taskId: string;
+  draft: ResearchReportDraft;
+  chart: DraftChartSuggestion;
+  onSaved: (draft: ResearchReportDraft) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [state, setState] = useState<ChartEditState>(() => seedChartEditState(chart));
+  const [pending, setPending] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setState(seedChartEditState(chart));
+      setErrorMessage(null);
+    }
+  }, [chart, open]);
+
+  function patchState(patch: Partial<ChartEditState>) {
+    setState((current) => ({ ...current, ...patch }));
+  }
+
+  function updatePoint(index: number, patch: Partial<ChartPointDraft>) {
+    setState((current) => ({
+      ...current,
+      data_points: current.data_points.map((point, pointIndex) => (pointIndex === index ? { ...point, ...patch } : point))
+    }));
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const validationError = validateChartEditState(state);
+    if (validationError) {
+      setErrorMessage(validationError);
+      return;
+    }
+
+    setPending(true);
+    setErrorMessage(null);
+    try {
+      const result = await updateDraftChart(taskId, draft.draft_id, chart.chart_id, {
+        title: state.title.trim(),
+        chart_type: state.chart_type,
+        description: state.description.trim(),
+        unit: emptyToNull(state.unit),
+        region: emptyToNull(state.region),
+        time_range: emptyToNull(state.time_range),
+        data_points: state.data_points.map(toPointUpdate),
+        interpretation: {
+          summary: state.summary.trim(),
+          key_observations: splitLines(state.key_observations),
+          review_notes: splitLines(state.review_notes)
+        },
+        edit_note: emptyToNull(state.edit_note),
+        edited_by: "local-user"
+      });
+      onSaved(result.draft);
+      setOpen(false);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? translateApiErrorMessage(error.message) : "图表保存失败，请稍后重试。");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className="gap-2">
+          <Edit3 className="size-4" />
+          编辑
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[92vh] max-w-4xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>编辑图表草稿</DialogTitle>
+        </DialogHeader>
+
+        <form className="mt-5 space-y-5" onSubmit={submit}>
+          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_180px]">
+            <Field label="标题">
+              <Input value={state.title} onChange={(event) => patchState({ title: event.target.value })} disabled={pending} />
+            </Field>
+            <Field label="图表类型">
+              <Select value={state.chart_type} onChange={(event) => patchState({ chart_type: event.target.value as DraftChartType })} disabled={pending}>
+                {chartTypeOptions.map((type) => (
+                  <option key={type} value={type}>
+                    {chartTypeLabels[type]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+
+          <Field label="说明">
+            <Textarea value={state.description} onChange={(event) => patchState({ description: event.target.value })} disabled={pending} />
+          </Field>
+
+          <div className="grid gap-4 md:grid-cols-3">
+            <Field label="单位">
+              <Input value={state.unit} onChange={(event) => patchState({ unit: event.target.value })} disabled={pending} />
+            </Field>
+            <Field label="地区">
+              <Input value={state.region} onChange={(event) => patchState({ region: event.target.value })} disabled={pending} />
+            </Field>
+            <Field label="时间范围">
+              <Input value={state.time_range} onChange={(event) => patchState({ time_range: event.target.value })} disabled={pending} />
+            </Field>
+          </div>
+
+          <section className="space-y-3">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">图表解读</h3>
+            </div>
+            <Field label="摘要">
+              <Textarea value={state.summary} onChange={(event) => patchState({ summary: event.target.value })} disabled={pending} />
+            </Field>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="关键观察">
+                <Textarea value={state.key_observations} onChange={(event) => patchState({ key_observations: event.target.value })} disabled={pending} />
+              </Field>
+              <Field label="复核提示">
+                <Textarea value={state.review_notes} onChange={(event) => patchState({ review_notes: event.target.value })} disabled={pending} />
+              </Field>
+            </div>
+          </section>
+
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold text-slate-900">数据点</h3>
+              <Badge className="bg-slate-100 text-slate-600">{state.data_points.filter((point) => point.included).length} 个已保留</Badge>
+            </div>
+            <div className="space-y-3">
+              {state.data_points.map((point, index) => (
+                <DataPointEditor key={point.evidence_id ?? index} point={point} index={index} pending={pending} onChange={updatePoint} />
+              ))}
+            </div>
+          </section>
+
+          <Field label="编辑说明">
+            <Input value={state.edit_note} onChange={(event) => patchState({ edit_note: event.target.value })} disabled={pending} />
+          </Field>
+
+          {errorMessage && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
+              {errorMessage}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-5">
+            <DialogClose asChild>
+              <Button type="button" variant="outline" className="gap-2" disabled={pending}>
+                <X className="size-4" />
+                取消
+              </Button>
+            </DialogClose>
+            <Button type="submit" className="gap-2 bg-blue-600 hover:bg-blue-700" disabled={pending}>
+              {pending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" />}
+              保存图表
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DataPointEditor({
+  point,
+  index,
+  pending,
+  onChange
+}: {
+  point: ChartPointDraft;
+  index: number;
+  pending: boolean;
+  onChange: (index: number, patch: Partial<ChartPointDraft>) => void;
+}) {
+  return (
+    <div className={`rounded-lg border px-3 py-3 ${point.included ? "border-slate-200 bg-white" : "border-slate-100 bg-slate-50 opacity-75"}`}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+          <input
+            type="checkbox"
+            className="size-4 rounded border-slate-300 text-blue-600"
+            checked={point.included}
+            disabled={pending}
+            onChange={(event) => onChange(index, { included: event.target.checked })}
+          />
+          保留数据点
+        </label>
+        <span className="max-w-full break-words text-xs text-slate-400">{point.evidence_id}</span>
+      </div>
+      <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1.3fr)_130px_120px]">
+        <Field label="标签">
+          <Input value={point.label} onChange={(event) => onChange(index, { label: event.target.value })} disabled={pending || !point.included} />
+        </Field>
+        <Field label="数值">
+          <Input value={point.numeric_value} onChange={(event) => onChange(index, { numeric_value: event.target.value })} disabled={pending || !point.included} />
+        </Field>
+        <Field label="单位">
+          <Input value={point.unit} onChange={(event) => onChange(index, { unit: event.target.value })} disabled={pending || !point.included} />
+        </Field>
+      </div>
+      <div className="mt-3 grid gap-3 md:grid-cols-3">
+        <Field label="文本值">
+          <Input value={point.value_text} onChange={(event) => onChange(index, { value_text: event.target.value })} disabled={pending || !point.included} />
+        </Field>
+        <Field label="地区">
+          <Input value={point.region} onChange={(event) => onChange(index, { region: event.target.value })} disabled={pending || !point.included} />
+        </Field>
+        <Field label="时间">
+          <Input value={point.time_range} onChange={(event) => onChange(index, { time_range: event.target.value })} disabled={pending || !point.included} />
+        </Field>
+      </div>
+    </div>
+  );
+}
+
 function ChartPreview({ draft, chart }: { draft: ResearchReportDraft; chart: DraftChartSuggestion }) {
-  const src = chart.preview_url ?? buildDraftChartSvgUrl(draft.task_id, draft.draft_id, chart.chart_id);
+  const src = chartPreviewUrl(chart.preview_url ?? buildDraftChartSvgUrl(draft.task_id, draft.draft_id, chart.chart_id), chart);
   return (
     <div className="aspect-[16/9] border-b border-slate-100 bg-slate-50">
       <NextImage className="h-full w-full object-contain" src={src} alt={chart.title} width={960} height={540} unoptimized />
@@ -198,6 +506,26 @@ function Info({ label, value }: { label: string; value: string }) {
       <p className="text-xs text-slate-400">{label}</p>
       <p className="mt-1 break-words text-sm font-semibold text-slate-800">{value}</p>
     </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block space-y-2">
+      <span className="text-xs font-semibold text-slate-500">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function Select({ children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <select
+      className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+      {...props}
+    >
+      {children}
+    </select>
   );
 }
 
@@ -271,4 +599,108 @@ function missingReason(recipe: ReportChartRecipe): string {
     return "当前证据未满足趋势数据门槛";
   }
   return "当前证据未满足该图表的数据门槛";
+}
+
+function seedChartEditState(chart: DraftChartSuggestion): ChartEditState {
+  return {
+    title: chart.title,
+    chart_type: normalizeChartType(chart.chart_type),
+    description: chart.description,
+    unit: chart.unit ?? "",
+    region: chart.region ?? "",
+    time_range: chart.time_range ?? "",
+    summary: chart.interpretation?.summary ?? "",
+    key_observations: joinLines(chart.interpretation?.key_observations ?? []),
+    review_notes: joinLines(chart.interpretation?.review_notes ?? []),
+    edit_note: "",
+    data_points: chart.data_points.map(seedPointDraft)
+  };
+}
+
+function seedPointDraft(point: Record<string, unknown>): ChartPointDraft {
+  return {
+    evidence_id: readString(point.evidence_id),
+    included: true,
+    label: readString(point.label) ?? readString(point.subject) ?? "数据点",
+    value_text: readString(point.value_text) ?? "",
+    numeric_value: readNumberInput(point.numeric_value),
+    unit: readString(point.unit) ?? "",
+    region: readString(point.region) ?? "",
+    time_range: readString(point.time_range) ?? "",
+    source_name: readString(point.source_name) ?? "",
+    source_location: readString(point.source_location) ?? ""
+  };
+}
+
+function validateChartEditState(state: ChartEditState): string | null {
+  if (!state.title.trim()) {
+    return "请填写图表标题。";
+  }
+  if (!state.description.trim()) {
+    return "请填写图表说明。";
+  }
+  if (!state.summary.trim()) {
+    return "请填写图表解读摘要。";
+  }
+  const includedPoints = state.data_points.filter((point) => point.included);
+  if (includedPoints.length === 0) {
+    return "请至少保留一个数据点。";
+  }
+  for (const point of includedPoints) {
+    if (!point.label.trim()) {
+      return "请填写已保留数据点的标签。";
+    }
+    if (point.numeric_value.trim() && Number.isNaN(Number(point.numeric_value.trim()))) {
+      return "数据点数值必须是有效数字。";
+    }
+  }
+  return null;
+}
+
+function toPointUpdate(point: ChartPointDraft) {
+  return {
+    evidence_id: point.evidence_id,
+    included: point.included,
+    label: point.label.trim(),
+    value_text: emptyToNull(point.value_text),
+    numeric_value: point.numeric_value.trim() ? Number(point.numeric_value.trim()) : null,
+    unit: emptyToNull(point.unit),
+    region: emptyToNull(point.region),
+    time_range: emptyToNull(point.time_range),
+    source_name: emptyToNull(point.source_name),
+    source_location: emptyToNull(point.source_location)
+  };
+}
+
+function normalizeChartType(value: string): DraftChartType {
+  return chartTypeOptions.includes(value as DraftChartType) ? (value as DraftChartType) : "table";
+}
+
+function chartPreviewUrl(baseUrl: string, chart: DraftChartSuggestion): string {
+  const version = chart.asset_checksum ?? chart.generated_at ?? chart.last_edited_at ?? String(chart.edit_revision ?? "");
+  return version ? `${baseUrl}?v=${encodeURIComponent(version)}` : baseUrl;
+}
+
+function splitLines(value: string): string[] {
+  return value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function joinLines(values: string[]): string {
+  return values.join("\n");
+}
+
+function emptyToNull(value: string): string | null {
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+function readString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+function readNumberInput(value: unknown): string {
+  return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
 }

@@ -3,6 +3,8 @@ import type {
   CitationTrace,
   CitationTraceGenerateRequest,
   CitationTraceGenerationResult,
+  DraftChartUpdateRequest,
+  DraftChartUpdateResult,
   ConfirmationAction,
   EvidenceExtractRequest,
   EvidenceExtractionResult,
@@ -175,7 +177,13 @@ const fieldLabels: Record<string, string> = {
   include_quality_review: "质量门禁快照",
   include_human_review: "人审修订快照",
   include_evidence: "证据快照",
-  include_sources: "来源快照"
+  include_sources: "来源快照",
+  title: "标题",
+  chart_type: "图表类型",
+  data_points: "图表数据点",
+  interpretation: "图表解读",
+  edit_note: "编辑说明",
+  edited_by: "编辑人"
 };
 
 export function translateApiErrorMessage(detail: unknown, status?: number): string {
@@ -401,12 +409,16 @@ export function buildDraftForTaskUrl(taskId: string, draftId: string): string {
   return `${buildDraftsForTaskUrl(taskId)}/${encodePathSegment(draftId)}`;
 }
 
+export function buildDraftChartUrl(taskId: string, draftId: string, chartId: string): string {
+  return `${buildDraftForTaskUrl(taskId, draftId)}/charts/${encodePathSegment(chartId)}`;
+}
+
 export function buildDraftChartSvgUrl(taskId: string, draftId: string, chartId: string): string {
-  return `${buildDraftForTaskUrl(taskId, draftId)}/charts/${encodePathSegment(chartId)}/svg`;
+  return `${buildDraftChartUrl(taskId, draftId, chartId)}/svg`;
 }
 
 export function buildDraftChartDataUrl(taskId: string, draftId: string, chartId: string): string {
-  return `${buildDraftForTaskUrl(taskId, draftId)}/charts/${encodePathSegment(chartId)}/data`;
+  return `${buildDraftChartUrl(taskId, draftId, chartId)}/data`;
 }
 
 export function buildDraftGenerateUrl(taskId: string): string {
@@ -675,6 +687,24 @@ export function generateReportDraft(taskId: string, payload: ReportDraftGenerate
       force: payload.force ?? false,
       created_by: payload.created_by ?? "local-user",
       max_evidence_per_section: payload.max_evidence_per_section ?? 5
+    })
+  });
+}
+
+export function updateDraftChart(taskId: string, draftId: string, chartId: string, payload: DraftChartUpdateRequest): Promise<DraftChartUpdateResult> {
+  return requestJson<DraftChartUpdateResult>(buildDraftChartUrl(taskId, draftId, chartId), {
+    method: "PATCH",
+    body: JSON.stringify({
+      title: payload.title === undefined ? undefined : payload.title,
+      chart_type: payload.chart_type === undefined ? undefined : payload.chart_type,
+      description: payload.description === undefined ? undefined : payload.description,
+      unit: payload.unit === undefined ? undefined : payload.unit,
+      region: payload.region === undefined ? undefined : payload.region,
+      time_range: payload.time_range === undefined ? undefined : payload.time_range,
+      data_points: payload.data_points === undefined ? undefined : payload.data_points,
+      interpretation: payload.interpretation === undefined ? undefined : payload.interpretation,
+      edit_note: payload.edit_note === undefined ? undefined : payload.edit_note,
+      edited_by: payload.edited_by ?? "local-user"
     })
   });
 }
