@@ -2,7 +2,7 @@
 
 ## 1. 设计原则
 
-本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订、`F9` 版本导出、`F10` 博查资料发现、`F11` 资料质量增强、`F12` 资料发现导入护栏、`F13` DOCX 发布级导出、`F14` Agent 运行轨迹、`F15` PDF/PPTX 发布级导出、`F16` 图表资产落地、`F17` 首页任务工作台，以及 `V2-01` 报告模板体系、`V2-02` 模板感知资料发现、`V2-03` 交互式证据图谱、`V2-04` 图谱导出与交付包集成、`V2-05` 模板图表库增量。
+本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订、`F9` 版本导出、`F10` 博查资料发现、`F11` 资料质量增强、`F12` 资料发现导入护栏、`F13` DOCX 发布级导出、`F14` Agent 运行轨迹、`F15` PDF/PPTX 发布级导出、`F16` 图表资产落地、`F17` 首页任务工作台，以及 `V2-01` 报告模板体系、`V2-02` 模板感知资料发现、`V2-03` 交互式证据图谱、`V2-04` 图谱导出与交付包集成、`V2-05` 模板图表库、`V2-06` 图表解释增强增量。
 
 API 设计遵循以下原则：
 
@@ -550,7 +550,7 @@ API 设计遵循以下原则：
 - **请求方式 (Method):** `GET`
 - **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/{draft_id}`
 
-返回指定初稿的 Markdown、章节结构、Claim-Evidence 绑定、基础图表建议、图表资产下载路径和覆盖率统计。V2-05 后，前端会结合 `/api/v1/report-chart-recipes` 展示模板图表库覆盖状态。
+返回指定初稿的 Markdown、章节结构、Claim-Evidence 绑定、基础图表建议、图表解释、图表资产下载路径和覆盖率统计。V2-05 后，前端会结合 `/api/v1/report-chart-recipes` 展示模板图表库覆盖状态；V2-06 后，每个已生成图表会带结构化 `interpretation`。
 
 ### 查询报告图表 SVG
 
@@ -604,7 +604,7 @@ API 设计遵循以下原则：
 | `markdown` | string | 可审阅 Markdown 初稿 |
 | `sections` | array | 章节结构、摘要、结论和证据绑定 |
 | `evidence_ids` | array | 本版本实际使用的证据 ID |
-| `chart_suggestions` | array | 基础图表草稿建议、数据点、SVG/JSON 资产路径、checksum 和预览 URL |
+| `chart_suggestions` | array | 基础图表草稿建议、数据点、结构化图表解释、SVG/JSON 资产路径、checksum 和预览 URL |
 | `coverage` | object | 章节、结论和证据覆盖统计 |
 | `metadata` | object | 生成器版本、证据 fingerprint、报告模板、模板版本、数据截止时间和 Markdown 文件路径 |
 
@@ -615,9 +615,10 @@ API 设计遵循以下原则：
 - 当前实现使用规则生成器，保证本地验收结果稳定。
 - 章节模板由任务的 `report_template` 决定；`industry_entry` 保持 V1 的 9 章行业进入结构，`competitive_scan` 和 `policy_impact` 使用各自的章节结构与最低证据要求。
 - 图表草稿建议由模板 `chart_recipe_ids` 决定，recipe 元数据集中维护在模板图表库，包含关键指标表、趋势图、玩家对比、产业链关系、竞品评分卡、定位关系图、政策事件矩阵、政策影响路径图和合规缺口清单等。
+- V2-06 后，`chart_suggestions[].interpretation` 包含 `summary`、`key_observations`、`review_notes`、`data_profile`、`template_key`、`template_name` 和 `generator_version`。其中 `data_profile` 会记录数据点数量、数值点数量、主题、来源、地区、时间口径、单位和最高/最低数值点等信息。
 - `force=false` 时，如果证据 fingerprint 和模板 key 都未变化，复用最新初稿；`force=true` 时创建新版本。
 - 生成成功后写入 `report_draft_markdown` artifact，由 `LeadWriter` 负责。
-- 生成图表草稿建议后写入 `chart_draft` artifact，由 `CodeWizard` 负责；每个图表同时生成 SVG 资产和 JSON 数据快照。
+- 生成图表草稿建议后写入 `chart_draft` artifact，由 `CodeWizard` 负责；每个图表同时生成 SVG 资产和 JSON 数据快照。V2-06 后，图表 JSON 和 artifact metadata 均包含同一份 `interpretation`。
 - 生成成功后将 `draft_pool_status` 更新为 `active`；有图表建议时将 `chart_pool_status` 更新为 `active`，否则更新为 `blocked`。
 - Markdown 文件写入后端 `storage/reports/{task_id}/draft-v{version}.md`，该目录不进入 Git。
 - 图表资产写入后端 `storage/charts/{task_id}/draft-v{version}/{chart_id}.svg` 与 `.json`，该目录不进入 Git。
@@ -1037,6 +1038,7 @@ API 设计遵循以下原则：
 - 勾选对应选项后，ZIP 还会包含 `citations.json`、`quality-review.json`、`human-review.json`、`evidence.json`、`sources.json`、`evidence-map.json` 和 `evidence-map.svg`。
 - `include_evidence_map` 默认 `true`；`evidence-map.json` 为 V2-03 图谱投影快照，`evidence-map.svg` 为可离线查看的静态图谱。
 - `manifest.provenance_counts` 会记录证据图谱节点数和链路数；`manifest.evidence_map` 会记录图谱是否纳入、节点数、链路数、引用覆盖率和直接支撑率。
+- V2-06 后，`manifest.provenance_counts.chart_interpretation_count` 会记录纳入解释摘要的图表数量，`manifest.chart_interpretations` 会列出每个图表的 `chart_id`、标题、类型、解释摘要、观察数量、复核提示数量和解释生成器版本。
 - `manifest.deliverables` 会声明主交付文件；`included_artifacts` 中主交付物的 `kind` 分别为 `report_markdown`、`report_docx`、`report_pdf` 或 `report_pptx`，图表文件的 `kind` 为 `chart_svg` 或 `chart_data`，证据图谱文件的 `kind` 为 `evidence_map_snapshot` 或 `evidence_map_svg`。
 - 创建成功后写入 `version_export_package` artifact 和 `version_export_created` 操作日志。
 - ZIP 文件写入后端 `storage/exports/{task_id}/`，`markdown_zip` 文件名为 `report-v{version}-{export_id}.zip`，`docx_zip` 文件名为 `report-v{version}-docx-{export_id}.zip`，`pdf_zip` 文件名为 `report-v{version}-pdf-{export_id}.zip`，`pptx_zip` 文件名为 `report-v{version}-pptx-{export_id}.zip`，该目录不进入 Git。

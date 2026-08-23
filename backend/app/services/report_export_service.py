@@ -419,6 +419,7 @@ def build_manifest(
     created_at: str,
 ) -> dict:
     quality_passed = quality_review is not None and quality_review.status == QualityReviewStatus.PASSED
+    chart_interpretations = chart_interpretation_manifest_entries(draft.chart_suggestions or [])
     return {
         "manifest_version": "f9_version_export_manifest_v1",
         "generator_version": EXPORT_GENERATOR_VERSION,
@@ -451,7 +452,9 @@ def build_manifest(
             "source_count": len(sources) if options.include_sources else 0,
             "evidence_map_node_count": evidence_map.summary["node_count"] if options.include_evidence_map else 0,
             "evidence_map_edge_count": evidence_map.summary["edge_count"] if options.include_evidence_map else 0,
+            "chart_interpretation_count": len(chart_interpretations),
         },
+        "chart_interpretations": chart_interpretations,
         "evidence_map": {
             "included": options.include_evidence_map,
             "node_count": evidence_map.summary["node_count"],
@@ -951,8 +954,32 @@ def chart_suggestion_bullets(chart_suggestions: list[dict]) -> list[str]:
         title = chart.get("title") or "未命名图表"
         chart_type = chart.get("chart_type") or "chart"
         description = chart.get("description") or ""
-        bullets.append(compact_pptx_text(f"{title}（{chart_type}）：{description}"))
+        interpretation = chart.get("interpretation") if isinstance(chart.get("interpretation"), dict) else {}
+        summary = interpretation.get("summary") if isinstance(interpretation, dict) else None
+        bullets.append(compact_pptx_text(f"{title}（{chart_type}）：{summary or description}"))
     return bullets
+
+
+def chart_interpretation_manifest_entries(chart_suggestions: list[dict]) -> list[dict]:
+    entries = []
+    for chart in chart_suggestions:
+        if not isinstance(chart, dict):
+            continue
+        interpretation = chart.get("interpretation")
+        if not isinstance(interpretation, dict) or not interpretation.get("summary"):
+            continue
+        entries.append(
+            {
+                "chart_id": chart.get("chart_id"),
+                "title": chart.get("title"),
+                "chart_type": chart.get("chart_type"),
+                "summary": interpretation.get("summary"),
+                "key_observation_count": len(interpretation.get("key_observations") or []),
+                "review_note_count": len(interpretation.get("review_notes") or []),
+                "generator_version": interpretation.get("generator_version"),
+            }
+        )
+    return entries
 
 
 def limit_pptx_bullets(bullets: list[str]) -> list[str]:

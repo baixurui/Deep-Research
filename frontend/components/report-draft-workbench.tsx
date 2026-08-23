@@ -257,6 +257,10 @@ function ChartPanel({ draft }: { draft: ResearchReportDraft }) {
                   <Badge className="bg-blue-50 text-blue-700">{chart.chart_type}</Badge>
                 </div>
                 <p className="mt-2 text-xs leading-5 text-slate-500">{chart.description}</p>
+                {chart.interpretation?.summary && <p className="mt-2 text-xs leading-5 text-slate-700">{chart.interpretation.summary}</p>}
+                {chart.interpretation?.review_notes?.[0] && (
+                  <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-700">{chart.interpretation.review_notes[0]}</p>
+                )}
                 <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-400">
                   <span>{chart.evidence_ids.length} 条证据</span>
                   <span>{chart.data_points.length} 个数据点</span>

@@ -1,4 +1,4 @@
-import { AlertTriangle, BarChart3, CheckCircle2, Database, Download, FileJson, ImageIcon, Layers3, LineChart, Network, Table2 } from "lucide-react";
+import { AlertTriangle, BarChart3, CheckCircle2, Database, Download, FileJson, ImageIcon, Layers3, Lightbulb, LineChart, Network, Table2 } from "lucide-react";
 import NextImage from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -94,6 +94,28 @@ function RecipeCard({ taskId, draft, recipe, chart }: { taskId: string; draft: R
       )}
 
       <div className="px-4 py-4">
+        {chart?.interpretation?.summary && (
+          <div className="mb-4 border-b border-slate-100 pb-4">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
+              <Lightbulb className="size-4 text-amber-600" />
+              图表解读
+            </div>
+            <p className="mt-2 text-sm leading-6 text-slate-700">{chart.interpretation.summary}</p>
+            {chart.interpretation.key_observations.length > 0 && (
+              <div className="mt-3 space-y-2">
+                {chart.interpretation.key_observations.slice(0, 3).map((observation) => (
+                  <p key={observation} className="text-xs leading-5 text-slate-500">
+                    {observation}
+                  </p>
+                ))}
+              </div>
+            )}
+            {chart.interpretation.review_notes.length > 0 && (
+              <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-700">{chart.interpretation.review_notes[0]}</p>
+            )}
+          </div>
+        )}
+
         <div className="grid gap-3 sm:grid-cols-2">
           <Info label="数据门槛" value={recipeThreshold(recipe)} />
           <Info label="绑定证据" value={chart ? `${chart.evidence_ids.length} 条` : "暂无"} />
