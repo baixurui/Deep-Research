@@ -28,6 +28,7 @@ import {
   buildPlanUrl,
   buildQualityReviewRunUrl,
   buildQualityReviewsForDraftUrl,
+  buildReportChartRecipesUrl,
   buildReportTemplatesUrl,
   buildSourceDiscoverUrl,
   buildSourceDiscoveryCandidatesUrl,
@@ -37,6 +38,7 @@ import {
   buildTasksUrl,
   buildTaskUrl,
   createReportExport,
+  getReportChartRecipes,
   importDiscoveredSources,
   translateApiErrorMessage
 } from "../../lib/api-client";
@@ -53,6 +55,12 @@ describe("api-client URL builders", () => {
 
   it("builds a report templates URL", () => {
     expect(buildReportTemplatesUrl()).toBe("/api/v1/report-templates");
+  });
+
+  it("builds report chart recipe URLs", () => {
+    expect(buildReportChartRecipesUrl()).toBe("/api/v1/report-chart-recipes");
+    expect(buildReportChartRecipesUrl(null)).toBe("/api/v1/report-chart-recipes");
+    expect(buildReportChartRecipesUrl("policy_impact")).toBe("/api/v1/report-chart-recipes?report_template=policy_impact");
   });
 
   it("builds a research plan URL", () => {
@@ -162,6 +170,36 @@ describe("report export API payloads", () => {
       require_quality_passed: false,
       include_evidence_map: false
     });
+  });
+});
+
+describe("report chart recipe API", () => {
+  it("loads chart recipes with an optional report template filter", async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify([
+          {
+            chart_id: "policy_impact_network",
+            chart_type: "network",
+            title: "政策影响路径图草稿",
+            description: "连接政策监管、市场规模、竞争格局和基础设施证据，展示影响路径。",
+            subjects: ["政策监管"],
+            numeric_only: false,
+            min_points: 2,
+            limit: 10,
+            require_trend: false
+          }
+        ]),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const recipes = await getReportChartRecipes("policy_impact");
+
+    const requestUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(`${requestUrl.pathname}${requestUrl.search}`).toBe("/api/v1/report-chart-recipes?report_template=policy_impact");
+    expect(recipes[0].chart_id).toBe("policy_impact_network");
   });
 });
 

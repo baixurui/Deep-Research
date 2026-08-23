@@ -8,6 +8,7 @@ import { QualityReviewWorkbench } from "../../../../components/quality-review-wo
 import { ReportExportWorkbench } from "../../../../components/report-export-workbench";
 import { ReportDraftWorkbench } from "../../../../components/report-draft-workbench";
 import { SharedWorkspaceSummary } from "../../../../components/shared-workspace-summary";
+import { TemplateChartGallery } from "../../../../components/template-chart-gallery";
 import {
   ApiError,
   getEvidenceForTask,
@@ -20,6 +21,7 @@ import {
   getLatestHumanReviewForTask,
   getLatestPlanForTask,
   getLatestQualityReviewForTask,
+  getReportChartRecipes,
   getResearchTask,
   getSharedWorkspace
 } from "../../../../lib/api-client";
@@ -31,10 +33,12 @@ import type {
   HumanReviewApplyResult,
   HumanReviewRevision,
   QualityReviewRunResult,
+  ReportChartRecipe,
   ReportExport,
   ReportExportCreateResult,
   ResearchEvidence,
   ResearchPlan,
+  ResearchTask,
   ResearchReportDraft,
   SharedWorkspace
 } from "../../../../lib/types";
@@ -43,12 +47,13 @@ export default async function ResearchTaskDraftPage({ params }: { params: Promis
   const { taskId } = await params;
   const task = await loadTask(taskId);
   const workspace = task.workspace_id ? await loadWorkspace(task.workspace_id) : null;
-  const [evidence, latestDraft, latestPlan, citationResult, qualityReviewResult] = await Promise.all([
+  const [evidence, latestDraft, latestPlan, citationResult, qualityReviewResult, chartRecipes] = await Promise.all([
     loadEvidence(task.task_id),
     loadLatestDraft(task.task_id),
     loadLatestPlan(task.task_id),
     loadLatestCitationResult(task.task_id),
-    loadLatestQualityReviewResult(task.task_id)
+    loadLatestQualityReviewResult(task.task_id),
+    loadReportChartRecipes(task.report_template)
   ]);
   const canGenerate = latestPlan?.status === "confirmed" && workspace?.init_status === "ready" && evidence.length > 0;
   const canTrace = workspace?.init_status === "ready" && latestDraft !== null;
@@ -97,6 +102,7 @@ export default async function ResearchTaskDraftPage({ params }: { params: Promis
             initialDraft={latestDraft}
             variant="full"
           />
+          <TemplateChartGallery taskId={task.task_id} draft={latestDraft} recipes={chartRecipes} />
           <EvidenceMapWorkbench taskId={task.task_id} draft={latestDraft} initialMap={evidenceMap} />
           <CitationTraceWorkbench taskId={task.task_id} draft={latestDraft} initialResult={citationResult} canTrace={canTrace} />
           <QualityReviewWorkbench taskId={task.task_id} draft={latestDraft} initialResult={qualityReviewResult} canReview={canReview} />
@@ -173,6 +179,17 @@ async function loadEvidenceMap(taskId: string, draftId: string): Promise<Evidenc
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return null;
+    }
+    throw error;
+  }
+}
+
+async function loadReportChartRecipes(reportTemplate: ResearchTask["report_template"]): Promise<ReportChartRecipe[]> {
+  try {
+    return await getReportChartRecipes(reportTemplate);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return [];
     }
     throw error;
   }

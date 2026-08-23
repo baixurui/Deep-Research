@@ -2,7 +2,7 @@
 
 ## 1. 设计原则
 
-本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订、`F9` 版本导出、`F10` 博查资料发现、`F11` 资料质量增强、`F12` 资料发现导入护栏、`F13` DOCX 发布级导出、`F14` Agent 运行轨迹、`F15` PDF/PPTX 发布级导出、`F16` 图表资产落地、`F17` 首页任务工作台，以及 `V2-01` 报告模板体系、`V2-02` 模板感知资料发现、`V2-03` 交互式证据图谱、`V2-04` 图谱导出与交付包集成增量。
+本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订、`F9` 版本导出、`F10` 博查资料发现、`F11` 资料质量增强、`F12` 资料发现导入护栏、`F13` DOCX 发布级导出、`F14` Agent 运行轨迹、`F15` PDF/PPTX 发布级导出、`F16` 图表资产落地、`F17` 首页任务工作台，以及 `V2-01` 报告模板体系、`V2-02` 模板感知资料发现、`V2-03` 交互式证据图谱、`V2-04` 图谱导出与交付包集成、`V2-05` 模板图表库增量。
 
 API 设计遵循以下原则：
 
@@ -171,12 +171,45 @@ API 设计遵循以下原则：
 | `recommended_subjects` | array | 推荐证据主题 |
 | `sections` | array | 章节模板，包含 `section_id`、`title`、`subjects`、`min_evidence` |
 | `chart_recipe_ids` | array | 图表建议 recipe |
+| `chart_recipes` | array | V2-05 后返回完整图表 recipe 元数据，包含 `chart_id`、`chart_type`、`title`、`description`、`subjects`、`numeric_only`、`min_points`、`limit` 和 `require_trend` |
 
 ### 规则
 
 - 前端可使用该接口渲染模板目录或校验本地模板文案。
 - 报告生成以任务上的 `report_template` 为准。
 - 历史任务无模板字段时经迁移默认使用 `industry_entry`。
+
+---
+
+## 3C. 查询模板图表库
+
+### 基本信息
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/report-chart-recipes`
+- **可选查询参数:** `report_template=industry_entry|competitive_scan|policy_impact`
+
+返回后端报告生成可使用的图表 recipe 目录。未传 `report_template` 时返回全部 recipe；传入模板时只返回该模板声明的图表 recipe。
+
+### 响应字段
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `chart_id` | string | 图表 recipe ID，也是报告初稿 `chart_suggestions[].chart_id` 的匹配键 |
+| `chart_type` | string | 图表类型，当前包括 `table`、`line`、`bar`、`network` |
+| `title` | string | 图表中文标题 |
+| `description` | string | 图表用途说明 |
+| `subjects` | array | 优先匹配的证据主题；为空表示不限定主题 |
+| `numeric_only` | boolean | 是否要求证据具备结构化数值 |
+| `min_points` | number | 生成该图表所需的最低数据点数量 |
+| `limit` | number | 该图表最多纳入的数据点数量 |
+| `require_trend` | boolean | 是否要求多期或多点趋势信号 |
+
+### 规则
+
+- 图表库接口只读取模板和 recipe 目录，不要求 Shared Workspace 已初始化。
+- 报告初稿页用该接口把模板期望图表与当前草稿 `chart_suggestions` 对齐，展示已生成和待补数据状态。
+- `chart_suggestions` 仍由报告生成链路根据证据池、模板 `chart_recipe_ids` 和 recipe 数据门槛生成。
 
 ---
 
@@ -517,7 +550,7 @@ API 设计遵循以下原则：
 - **请求方式 (Method):** `GET`
 - **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/{draft_id}`
 
-返回指定初稿的 Markdown、章节结构、Claim-Evidence 绑定、基础图表建议、图表资产下载路径和覆盖率统计。
+返回指定初稿的 Markdown、章节结构、Claim-Evidence 绑定、基础图表建议、图表资产下载路径和覆盖率统计。V2-05 后，前端会结合 `/api/v1/report-chart-recipes` 展示模板图表库覆盖状态。
 
 ### 查询报告图表 SVG
 
@@ -581,7 +614,7 @@ API 设计遵循以下原则：
 - 生成前要求证据池非空；无证据时返回 `409`，并将草稿池状态标记为 `blocked`。
 - 当前实现使用规则生成器，保证本地验收结果稳定。
 - 章节模板由任务的 `report_template` 决定；`industry_entry` 保持 V1 的 9 章行业进入结构，`competitive_scan` 和 `policy_impact` 使用各自的章节结构与最低证据要求。
-- 图表草稿建议由模板 `chart_recipe_ids` 决定，包含关键指标表、趋势图、玩家对比、产业链关系、竞品评分卡、定位关系图、政策事件矩阵、政策影响路径图和合规缺口清单等 recipe。
+- 图表草稿建议由模板 `chart_recipe_ids` 决定，recipe 元数据集中维护在模板图表库，包含关键指标表、趋势图、玩家对比、产业链关系、竞品评分卡、定位关系图、政策事件矩阵、政策影响路径图和合规缺口清单等。
 - `force=false` 时，如果证据 fingerprint 和模板 key 都未变化，复用最新初稿；`force=true` 时创建新版本。
 - 生成成功后写入 `report_draft_markdown` artifact，由 `LeadWriter` 负责。
 - 生成图表草稿建议后写入 `chart_draft` artifact，由 `CodeWizard` 负责；每个图表同时生成 SVG 资产和 JSON 数据快照。

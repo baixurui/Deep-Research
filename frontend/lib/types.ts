@@ -723,6 +723,18 @@ export interface ReportTemplateSection {
   min_evidence: number;
 }
 
+export interface ReportChartRecipe {
+  chart_id: string;
+  chart_type: string;
+  title: string;
+  description: string;
+  subjects: string[];
+  numeric_only: boolean;
+  min_points: number;
+  limit: number;
+  require_trend: boolean;
+}
+
 export interface ReportTemplate {
   key: ReportTemplateKey;
   name: string;
@@ -732,6 +744,7 @@ export interface ReportTemplate {
   recommended_subjects: string[];
   sections: ReportTemplateSection[];
   chart_recipe_ids: string[];
+  chart_recipes: ReportChartRecipe[];
 }
 
 export interface TaskWorkflowCounts {

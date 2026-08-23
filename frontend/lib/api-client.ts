@@ -18,6 +18,7 @@ import type {
   QualityReview,
   QualityReviewRunRequest,
   QualityReviewRunResult,
+  ReportChartRecipe,
   ResearchEvidence,
   ResearchPlan,
   ResearchReportDraft,
@@ -26,6 +27,7 @@ import type {
   ResearchTaskCreateInput,
   ResearchTaskSummary,
   ReportTemplate,
+  ReportTemplateKey,
   ReportDraftGenerateRequest,
   ReportDraftGenerationResult,
   SharedWorkspace,
@@ -335,6 +337,10 @@ export function buildReportTemplatesUrl(): string {
   return `${API_PREFIX}/report-templates`;
 }
 
+export function buildReportChartRecipesUrl(reportTemplate?: ReportTemplateKey | null): string {
+  return withQuery(`${API_PREFIX}/report-chart-recipes`, { report_template: reportTemplate });
+}
+
 export function buildPlanUrl(planId: string): string {
   return `${API_PREFIX}/research-plans/${encodePathSegment(planId)}`;
 }
@@ -476,6 +482,10 @@ export function getResearchTasks(): Promise<ResearchTaskSummary[]> {
 
 export function getReportTemplates(): Promise<ReportTemplate[]> {
   return requestJson<ReportTemplate[]>(buildReportTemplatesUrl());
+}
+
+export function getReportChartRecipes(reportTemplate?: ReportTemplateKey | null): Promise<ReportChartRecipe[]> {
+  return requestJson<ReportChartRecipe[]>(buildReportChartRecipesUrl(reportTemplate));
 }
 
 export function getResearchTask(taskId: string): Promise<ResearchTask> {
