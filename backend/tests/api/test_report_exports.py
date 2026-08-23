@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import zipfile
+from io import BytesIO
 from pathlib import Path
 from uuid import UUID
 
@@ -151,6 +152,46 @@ def test_report_export_can_create_non_formal_package_when_gate_is_disabled(sessi
         assert export_path.exists()
         with zipfile.ZipFile(export_path) as archive:
             assert "quality-review.json" not in set(archive.namelist())
+    finally:
+        if export_path and export_path.exists():
+            export_path.unlink()
+        app.dependency_overrides.clear()
+
+
+def test_report_export_can_create_docx_release_package(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    export_path: Path | None = None
+    try:
+        task, draft = create_passing_task_workspace_and_draft(session)
+        client.post(f"/api/v1/research-tasks/{task.task_id}/drafts/{draft.draft_id}/quality-reviews/run", json={})
+
+        response = client.post(
+            f"/api/v1/research-tasks/{task.task_id}/drafts/{draft.draft_id}/exports",
+            json={"export_format": "docx_zip", "created_by": "exporter-1"},
+        )
+
+        assert response.status_code == 201
+        export = response.json()["export"]
+        export_path = Path(export["package_path"])
+        assert export["export_format"] == "docx_zip"
+        assert export["manifest"]["options"]["export_format"] == "docx_zip"
+        assert export["manifest"]["deliverables"][0]["path"] == "report.docx"
+        docx_artifact = next(item for item in export["included_artifacts"] if item["path"] == "report.docx")
+        assert docx_artifact["kind"] == "report_docx"
+        assert docx_artifact["size_bytes"] > 0
+        assert export_path.exists()
+
+        with zipfile.ZipFile(export_path) as package:
+            package_names = set(package.namelist())
+            assert {"report.docx", "report.md", "manifest.json", "citations.json", "quality-review.json"}.issubset(package_names)
+            docx_bytes = package.read("report.docx")
+
+        with zipfile.ZipFile(BytesIO(docx_bytes)) as docx:
+            docx_names = set(docx.namelist())
+            assert {"[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/_rels/document.xml.rels", "word/styles.xml"}.issubset(docx_names)
+            document_xml = docx.read("word/document.xml").decode("utf-8")
+            assert draft.title in document_xml
+            assert "# " not in document_xml
     finally:
         if export_path and export_path.exists():
             export_path.unlink()

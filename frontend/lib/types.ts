@@ -54,7 +54,7 @@ export type HumanReviewStatus = "applied" | "rejected";
 
 export type HumanReviewRevisionMode = "section_rerun" | "manual_edit" | "mixed";
 
-export type ExportFormat = "markdown_zip";
+export type ExportFormat = "markdown_zip" | "docx_zip";
 
 export type ExportStatus = "ready" | "failed";
 

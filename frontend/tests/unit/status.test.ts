@@ -101,5 +101,6 @@ describe("taskStatusLabel", () => {
     expect(exportStatusLabel("failed")).toBe("导出失败");
     expect(exportStatusBadgeClass("ready")).toContain("emerald");
     expect(exportFormatLabel("markdown_zip")).toBe("Markdown ZIP");
+    expect(exportFormatLabel("docx_zip")).toBe("DOCX 发布包");
   });
 });
