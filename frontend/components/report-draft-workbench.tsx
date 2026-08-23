@@ -1,15 +1,16 @@
 "use client";
 
 import { AlertTriangle, BarChart3, FileText, ListChecks, Loader2, RefreshCw, Wand2 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ReactNode, SelectHTMLAttributes } from "react";
 import { useMemo, useState } from "react";
 
-import { generateReportDraft, translateApiErrorMessage } from "../lib/api-client";
+import { buildDraftChartSvgUrl, generateReportDraft, translateApiErrorMessage } from "../lib/api-client";
 import { buildTaskDraftPath } from "../lib/routes";
 import { reportDraftStatusBadgeClass, reportDraftStatusLabel } from "../lib/status";
-import type { DraftSection, ResearchReportDraft } from "../lib/types";
+import type { DraftChartSuggestion, DraftSection, ResearchReportDraft } from "../lib/types";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
@@ -243,18 +244,37 @@ function ChartPanel({ draft }: { draft: ResearchReportDraft }) {
       ) : (
         <div className="mt-4 space-y-3">
           {draft.chart_suggestions.map((chart) => (
-            <div key={chart.chart_id} className="rounded-lg border border-slate-100 px-3 py-3">
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-medium text-slate-900">{chart.title}</p>
-                <Badge className="bg-blue-50 text-blue-700">{chart.chart_type}</Badge>
+            <div key={chart.chart_id} className="overflow-hidden rounded-lg border border-slate-100 bg-white">
+              <ChartPreview draft={draft} chart={chart} />
+              <div className="px-3 py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-sm font-medium text-slate-900">{chart.title}</p>
+                  <Badge className="bg-blue-50 text-blue-700">{chart.chart_type}</Badge>
+                </div>
+                <p className="mt-2 text-xs leading-5 text-slate-500">{chart.description}</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                  <span>{chart.evidence_ids.length} 条证据</span>
+                  <span>{chart.data_points.length} 个数据点</span>
+                  {chart.asset_checksum && <span>{shortChecksum(chart.asset_checksum)}</span>}
+                </div>
               </div>
-              <p className="mt-2 text-xs leading-5 text-slate-500">{chart.description}</p>
-              <p className="mt-2 text-xs text-slate-400">{chart.evidence_ids.length} 条证据</p>
             </div>
           ))}
         </div>
       )}
     </section>
+  );
+}
+
+function ChartPreview({ draft, chart }: { draft: ResearchReportDraft; chart: DraftChartSuggestion }) {
+  const src = chart.preview_url ?? buildDraftChartSvgUrl(draft.task_id, draft.draft_id, chart.chart_id);
+  if (!src) {
+    return <div className="flex aspect-[16/9] items-center justify-center bg-slate-50 text-xs text-slate-400">图表资产未生成</div>;
+  }
+  return (
+    <div className="aspect-[16/9] bg-slate-50">
+      <Image className="h-full w-full object-contain" src={src} alt={chart.title} width={960} height={540} unoptimized />
+    </div>
   );
 }
 
@@ -319,4 +339,8 @@ function summarizeDraft(draft: ResearchReportDraft | null, evidenceCount: number
 function readCoverageNumber(draft: ResearchReportDraft, key: string): number {
   const value = draft.coverage[key];
   return typeof value === "number" ? value : 0;
+}
+
+function shortChecksum(value: string): string {
+  return `${value.slice(0, 8)}...${value.slice(-6)}`;
 }

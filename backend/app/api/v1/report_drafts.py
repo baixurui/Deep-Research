@@ -3,6 +3,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies import get_db
@@ -28,6 +29,18 @@ def get_latest_report_draft(task_id: UUID, db: Session = Depends(get_db)) -> Rep
 def get_report_draft(task_id: UUID, draft_id: UUID, db: Session = Depends(get_db)) -> ReportDraftRead:
     draft = run_drafts(lambda: ReportDraftService(db).get_draft(task_id, draft_id))
     return ReportDraftRead.model_validate(draft)
+
+
+@router.get("/research-tasks/{task_id}/drafts/{draft_id}/charts/{chart_id}/svg")
+def get_report_draft_chart_svg(task_id: UUID, draft_id: UUID, chart_id: str, db: Session = Depends(get_db)) -> FileResponse:
+    path = run_drafts(lambda: ReportDraftService(db).get_chart_asset_path(task_id, draft_id, chart_id, asset_kind="svg"))
+    return FileResponse(path, media_type="image/svg+xml", filename=path.name)
+
+
+@router.get("/research-tasks/{task_id}/drafts/{draft_id}/charts/{chart_id}/data")
+def get_report_draft_chart_data(task_id: UUID, draft_id: UUID, chart_id: str, db: Session = Depends(get_db)) -> FileResponse:
+    path = run_drafts(lambda: ReportDraftService(db).get_chart_asset_path(task_id, draft_id, chart_id, asset_kind="data"))
+    return FileResponse(path, media_type="application/json", filename=path.name)
 
 
 @router.post(

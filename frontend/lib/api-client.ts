@@ -383,6 +383,14 @@ export function buildDraftForTaskUrl(taskId: string, draftId: string): string {
   return `${buildDraftsForTaskUrl(taskId)}/${encodePathSegment(draftId)}`;
 }
 
+export function buildDraftChartSvgUrl(taskId: string, draftId: string, chartId: string): string {
+  return `${buildDraftForTaskUrl(taskId, draftId)}/charts/${encodePathSegment(chartId)}/svg`;
+}
+
+export function buildDraftChartDataUrl(taskId: string, draftId: string, chartId: string): string {
+  return `${buildDraftForTaskUrl(taskId, draftId)}/charts/${encodePathSegment(chartId)}/data`;
+}
+
 export function buildDraftGenerateUrl(taskId: string): string {
   return `${buildDraftsForTaskUrl(taskId)}/generate`;
 }

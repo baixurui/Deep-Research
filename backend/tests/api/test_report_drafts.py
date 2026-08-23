@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+import zipfile
+from pathlib import Path
 from uuid import UUID
 
 from fastapi.testclient import TestClient
@@ -7,7 +10,7 @@ from sqlalchemy import select
 
 from app.api.v1.dependencies import get_db
 from app.main import app
-from app.models.enums import PlanStatus, TaskStatus, WorkspaceInitStatus, WorkspacePoolStatus
+from app.models.enums import PlanStatus, TaskStatus, WorkspaceArtifactStatus, WorkspaceInitStatus, WorkspacePoolStatus
 from app.models.evidence import Evidence
 from app.models.operation_log import OperationLog
 from app.models.report_draft import ReportDraft
@@ -137,6 +140,7 @@ def add_evidence(session, task: ResearchTask, source: Source) -> list[Evidence]:
 
 def test_generate_report_draft_creates_versioned_markdown_artifacts_and_updates_workspace(session):
     app.dependency_overrides[get_db] = get_test_db(session)
+    export_path: Path | None = None
     task = create_task_with_workspace(session)
     source = create_source(session, task)
     evidence = add_evidence(session, task, source)
@@ -162,6 +166,26 @@ def test_generate_report_draft_creates_versioned_markdown_artifacts_and_updates_
     assert all(section["status"] in {"ready", "needs_evidence"} for section in draft["sections"])
     assert any(claim["evidence_ids"] for section in draft["sections"] for claim in section["claims"])
     assert draft["coverage"]["used_evidence_count"] > 0
+    first_chart = draft["chart_suggestions"][0]
+    assert first_chart["status"] == "ready"
+    assert first_chart["artifact_id"]
+    assert first_chart["preview_url"].endswith(f"/charts/{first_chart['chart_id']}/svg")
+    assert first_chart["data_url"].endswith(f"/charts/{first_chart['chart_id']}/data")
+    assert len(first_chart["asset_checksum"]) == 64
+    assert len(first_chart["data_checksum"]) == 64
+    assert first_chart["data_points"]
+    assert Path(first_chart["asset_path"]).exists()
+    assert Path(first_chart["data_path"]).exists()
+
+    svg_response = client.get(first_chart["preview_url"])
+    data_response = client.get(first_chart["data_url"])
+    assert svg_response.status_code == 200
+    assert svg_response.headers["content-type"].startswith("image/svg+xml")
+    assert svg_response.text.startswith("<svg")
+    assert data_response.status_code == 200
+    chart_data = data_response.json()
+    assert chart_data["chart_id"] == first_chart["chart_id"]
+    assert chart_data["data_points"][0]["evidence_id"]
 
     session.refresh(task.workspace)
     assert task.workspace.draft_pool_status == WorkspacePoolStatus.ACTIVE
@@ -177,10 +201,31 @@ def test_generate_report_draft_creates_versioned_markdown_artifacts_and_updates_
 
     chart_artifacts = session.scalars(select(WorkspaceArtifact).where(WorkspaceArtifact.task_id == task.task_id, WorkspaceArtifact.artifact_type == "chart_draft")).all()
     assert len(chart_artifacts) == body["chart_count"]
+    assert all(artifact.status == WorkspaceArtifactStatus.READY for artifact in chart_artifacts)
+    assert all(Path(artifact.artifact_metadata["asset_path"]).exists() for artifact in chart_artifacts)
 
     log = session.scalars(select(OperationLog).where(OperationLog.task_id == task.task_id, OperationLog.action == "report_draft_generated")).one()
     assert log.details["version"] == 1
     assert log.details["report_artifact_id"] == str(report_artifact.artifact_id)
+    export_response = client.post(
+        f"/api/v1/research-tasks/{task.task_id}/drafts/{draft['draft_id']}/exports",
+        json={"require_quality_passed": False, "include_quality_review": False, "created_by": "exporter-1"},
+    )
+    assert export_response.status_code == 201
+    export = export_response.json()["export"]
+    export_path = Path(export["package_path"])
+    chart_svg = f"charts/{first_chart['chart_id']}.svg"
+    chart_data_file = f"charts/{first_chart['chart_id']}.json"
+    chart_svg_artifact = next(item for item in export["included_artifacts"] if item["path"] == chart_svg)
+    chart_data_artifact = next(item for item in export["included_artifacts"] if item["path"] == chart_data_file)
+    assert chart_svg_artifact["kind"] == "chart_svg"
+    assert chart_data_artifact["kind"] == "chart_data"
+    with zipfile.ZipFile(export_path) as archive:
+        names = set(archive.namelist())
+        assert {chart_svg, chart_data_file}.issubset(names)
+        assert json.loads(archive.read(chart_data_file).decode("utf-8"))["chart_id"] == first_chart["chart_id"]
+    if export_path and export_path.exists():
+        export_path.unlink()
     app.dependency_overrides.clear()
 
 
