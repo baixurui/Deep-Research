@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { CitationTraceWorkbench } from "../../../../components/citation-trace-workbench";
+import { EvidenceMapWorkbench } from "../../../../components/evidence-map-workbench";
 import { HumanReviewWorkbench } from "../../../../components/human-review-workbench";
 import { QualityReviewWorkbench } from "../../../../components/quality-review-workbench";
 import { ReportExportWorkbench } from "../../../../components/report-export-workbench";
@@ -10,6 +11,7 @@ import { SharedWorkspaceSummary } from "../../../../components/shared-workspace-
 import {
   ApiError,
   getEvidenceForTask,
+  getEvidenceMapForDraft,
   getExportsForDraft,
   getHumanReviewsForDraft,
   getLatestCitationsForTask,
@@ -25,6 +27,7 @@ import { buildTaskIngestionPath, buildTaskPath } from "../../../../lib/routes";
 import { reportTemplateLabel } from "../../../../lib/status";
 import type {
   CitationTraceGenerationResult,
+  EvidenceMap,
   HumanReviewApplyResult,
   HumanReviewRevision,
   QualityReviewRunResult,
@@ -51,7 +54,8 @@ export default async function ResearchTaskDraftPage({ params }: { params: Promis
   const canTrace = workspace?.init_status === "ready" && latestDraft !== null;
   const canReview = canTrace;
   const canExport = canTrace;
-  const [humanReviewResult, humanReviewHistory, latestExportResult, exportHistory] = await Promise.all([
+  const [evidenceMap, humanReviewResult, humanReviewHistory, latestExportResult, exportHistory] = await Promise.all([
+    latestDraft ? loadEvidenceMap(task.task_id, latestDraft.draft_id) : Promise.resolve(null),
     loadLatestHumanReviewResult(task.task_id),
     latestDraft ? loadHumanReviews(task.task_id, latestDraft.draft_id) : Promise.resolve([]),
     latestDraft ? loadLatestExportResultForDraft(task.task_id, latestDraft.draft_id) : Promise.resolve(null),
@@ -93,6 +97,7 @@ export default async function ResearchTaskDraftPage({ params }: { params: Promis
             initialDraft={latestDraft}
             variant="full"
           />
+          <EvidenceMapWorkbench taskId={task.task_id} draft={latestDraft} initialMap={evidenceMap} />
           <CitationTraceWorkbench taskId={task.task_id} draft={latestDraft} initialResult={citationResult} canTrace={canTrace} />
           <QualityReviewWorkbench taskId={task.task_id} draft={latestDraft} initialResult={qualityReviewResult} canReview={canReview} />
           <HumanReviewWorkbench
@@ -154,6 +159,17 @@ async function loadEvidence(taskId: string): Promise<ResearchEvidence[]> {
 async function loadLatestDraft(taskId: string): Promise<ResearchReportDraft | null> {
   try {
     return await getLatestDraftForTask(taskId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function loadEvidenceMap(taskId: string, draftId: string): Promise<EvidenceMap | null> {
+  try {
+    return await getEvidenceMapForDraft(taskId, draftId);
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return null;

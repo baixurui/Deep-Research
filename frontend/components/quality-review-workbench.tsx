@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 
 import { runQualityReview, translateApiErrorMessage } from "../lib/api-client";
+import { EVIDENCE_MAP_REFRESH_EVENT } from "../lib/client-events";
 import { qualityReviewStatusBadgeClass, qualityReviewStatusLabel } from "../lib/status";
 import type { QualityReview, QualityReviewCheck, QualityReviewFinding, QualityReviewRunResult, QualitySectionReview, ResearchReportDraft } from "../lib/types";
 import { Badge } from "./ui/badge";
@@ -46,6 +47,7 @@ export function QualityReviewWorkbench({ taskId, draft, initialResult, canReview
       const nextResult = await runQualityReview(taskId, draft.draft_id, { force, auto_trace: autoTrace, created_by: "local-user" });
       setResult(nextResult);
       setMessage(nextResult.created ? "已完成质量门禁。" : "审核输入未变化，沿用现有门禁记录。");
+      window.dispatchEvent(new CustomEvent(EVIDENCE_MAP_REFRESH_EVENT, { detail: { taskId, draftId: draft.draft_id } }));
     } catch (error) {
       setErrorMessage(error instanceof Error ? translateApiErrorMessage(error.message) : "质量门禁运行失败，请稍后重试。");
     } finally {

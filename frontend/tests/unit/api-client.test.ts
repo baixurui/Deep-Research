@@ -12,6 +12,7 @@ import {
   buildEvidenceExtractUrl,
   buildEvidenceForSourceUrl,
   buildEvidenceForTaskUrl,
+  buildEvidenceMapForDraftUrl,
   buildExportDownloadUrl,
   buildExportsForDraftUrl,
   buildHumanReviewApplyUrl,
@@ -19,6 +20,7 @@ import {
   buildImportDiscoveredSourcesUrl,
   buildLatestDraftForTaskUrl,
   buildLatestCitationsForTaskUrl,
+  buildLatestEvidenceMapForTaskUrl,
   buildLatestExportForTaskUrl,
   buildLatestHumanReviewForTaskUrl,
   buildLatestQualityReviewForTaskUrl,
@@ -92,6 +94,8 @@ describe("api-client URL builders", () => {
     expect(buildCitationsForDraftUrl("task_001", "draft_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/citations");
     expect(buildCitationTraceUrl("task_001", "draft_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/citations/trace");
     expect(buildLatestCitationsForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/citations/latest");
+    expect(buildEvidenceMapForDraftUrl("task_001", "draft_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/evidence-map");
+    expect(buildLatestEvidenceMapForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/evidence-map/latest");
   });
 
   it("builds quality review URLs for a report draft", () => {

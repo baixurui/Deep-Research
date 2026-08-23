@@ -6,6 +6,7 @@ import type {
   ConfirmationAction,
   EvidenceExtractRequest,
   EvidenceExtractionResult,
+  EvidenceMap,
   ReportExport,
   ReportExportCreateRequest,
   ReportExportCreateResult,
@@ -418,6 +419,14 @@ export function buildLatestCitationsForTaskUrl(taskId: string): string {
   return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/citations/latest`;
 }
 
+export function buildLatestEvidenceMapForTaskUrl(taskId: string): string {
+  return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/evidence-map/latest`;
+}
+
+export function buildEvidenceMapForDraftUrl(taskId: string, draftId: string): string {
+  return `${buildDraftForTaskUrl(taskId, draftId)}/evidence-map`;
+}
+
 export function buildQualityReviewsForDraftUrl(taskId: string, draftId: string): string {
   return `${buildDraftForTaskUrl(taskId, draftId)}/quality-reviews`;
 }
@@ -530,6 +539,14 @@ export function getCitationsForDraft(taskId: string, draftId: string): Promise<C
 
 export function getLatestCitationsForTask(taskId: string): Promise<CitationTraceGenerationResult> {
   return requestJson<CitationTraceGenerationResult>(buildLatestCitationsForTaskUrl(taskId));
+}
+
+export function getLatestEvidenceMapForTask(taskId: string): Promise<EvidenceMap> {
+  return requestJson<EvidenceMap>(buildLatestEvidenceMapForTaskUrl(taskId));
+}
+
+export function getEvidenceMapForDraft(taskId: string, draftId: string): Promise<EvidenceMap> {
+  return requestJson<EvidenceMap>(buildEvidenceMapForDraftUrl(taskId, draftId));
 }
 
 export function getQualityReviewsForDraft(taskId: string, draftId: string): Promise<QualityReview[]> {

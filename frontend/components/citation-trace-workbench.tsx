@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 
 import { traceDraftCitations, translateApiErrorMessage } from "../lib/api-client";
+import { EVIDENCE_MAP_REFRESH_EVENT } from "../lib/client-events";
 import { citationSupportStatusBadgeClass, citationSupportStatusLabel } from "../lib/status";
 import type { CitationTrace, CitationTraceGenerationResult, ResearchReportDraft } from "../lib/types";
 import { Badge } from "./ui/badge";
@@ -44,6 +45,7 @@ export function CitationTraceWorkbench({ taskId, draft, initialResult, canTrace 
       const nextResult = await traceDraftCitations(taskId, draft.draft_id, { force, created_by: "local-user" });
       setResult(nextResult);
       setMessage(nextResult.created ? "已生成引用溯源。" : "引用输入未变化，沿用现有溯源结果。");
+      window.dispatchEvent(new CustomEvent(EVIDENCE_MAP_REFRESH_EVENT, { detail: { taskId, draftId: draft.draft_id } }));
     } catch (error) {
       setErrorMessage(error instanceof Error ? translateApiErrorMessage(error.message) : "引用溯源生成失败，请稍后重试。");
     } finally {
