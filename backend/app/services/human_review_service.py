@@ -24,7 +24,7 @@ from app.models.report_draft import ReportDraft
 from app.models.research_task import ResearchTask
 from app.models.review_record import ReviewRecord
 from app.models.workspace_artifact import WorkspaceArtifact
-from app.services.report_draft_service import render_markdown, trim_sentence
+from app.services.report_draft_service import chart_artifact_metadata, chart_asset_url, render_markdown, strip_chart_asset_fields, trim_sentence, write_chart_asset_files
 from app.services.source_ingestion_service import resolve_storage_root
 
 HUMAN_REVIEW_GENERATOR_VERSION = "rule_based_human_review_revision_v1"
@@ -294,25 +294,14 @@ class HumanReviewService:
     def _write_chart_artifacts(self, task: ResearchTask, draft: ReportDraft) -> list[WorkspaceArtifact]:
         artifacts: list[WorkspaceArtifact] = []
         for suggestion in draft.chart_suggestions:
+            asset_metadata = write_chart_asset_files(task.task_id, draft, suggestion)
             artifact = WorkspaceArtifact(
                 workspace=task.workspace,
                 task=task,
                 artifact_type="chart_draft",
                 owner_agent_id="CodeWizard",
-                status=WorkspaceArtifactStatus.DRAFT,
-                artifact_metadata={
-                    "draft_id": str(draft.draft_id),
-                    "version": draft.version,
-                    "chart_id": suggestion["chart_id"],
-                    "chart_type": suggestion["chart_type"],
-                    "title": suggestion["title"],
-                    "description": suggestion["description"],
-                    "evidence_ids": suggestion.get("evidence_ids", []),
-                    "unit": suggestion.get("unit"),
-                    "region": suggestion.get("region"),
-                    "time_range": suggestion.get("time_range"),
-                    "generator_version": HUMAN_REVIEW_GENERATOR_VERSION,
-                },
+                status=WorkspaceArtifactStatus.READY,
+                artifact_metadata=chart_artifact_metadata(draft, suggestion, asset_metadata, HUMAN_REVIEW_GENERATOR_VERSION),
             )
             self.session.add(artifact)
             artifacts.append(artifact)
@@ -324,9 +313,15 @@ class HumanReviewService:
         draft.chart_suggestions = [
             {
                 **suggestion,
-                "artifact_id": str(artifact_by_chart_id[suggestion["chart_id"]].artifact_id)
-                if suggestion.get("chart_id") in artifact_by_chart_id
-                else None,
+                "status": "ready",
+                "artifact_id": str(artifact_by_chart_id[suggestion["chart_id"]].artifact_id) if suggestion.get("chart_id") in artifact_by_chart_id else None,
+                "asset_path": artifact_by_chart_id[suggestion["chart_id"]].artifact_metadata.get("asset_path") if suggestion.get("chart_id") in artifact_by_chart_id else None,
+                "data_path": artifact_by_chart_id[suggestion["chart_id"]].artifact_metadata.get("data_path") if suggestion.get("chart_id") in artifact_by_chart_id else None,
+                "asset_checksum": artifact_by_chart_id[suggestion["chart_id"]].artifact_metadata.get("asset_checksum") if suggestion.get("chart_id") in artifact_by_chart_id else None,
+                "data_checksum": artifact_by_chart_id[suggestion["chart_id"]].artifact_metadata.get("data_checksum") if suggestion.get("chart_id") in artifact_by_chart_id else None,
+                "preview_url": chart_asset_url(draft.task_id, draft.draft_id, suggestion["chart_id"], "svg"),
+                "data_url": chart_asset_url(draft.task_id, draft.draft_id, suggestion["chart_id"], "data"),
+                "generated_at": artifact_by_chart_id[suggestion["chart_id"]].artifact_metadata.get("generated_at") if suggestion.get("chart_id") in artifact_by_chart_id else None,
             }
             for suggestion in draft.chart_suggestions
         ]
@@ -619,7 +614,7 @@ def rebuild_coverage(previous_coverage: dict, sections: list[dict], evidence_ids
 
 
 def clone_chart_suggestions(chart_suggestions: list[dict]) -> list[dict]:
-    return [{key: value for key, value in deepcopy(suggestion).items() if key != "artifact_id"} for suggestion in chart_suggestions]
+    return [strip_chart_asset_fields(deepcopy(suggestion)) for suggestion in chart_suggestions]
 
 
 def build_markdown_patch(previous_markdown: str, next_markdown: str) -> str:

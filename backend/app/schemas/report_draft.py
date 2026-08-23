@@ -33,6 +33,15 @@ class DraftChartSuggestionRead(SchemaBase):
     status: str
     description: str
     evidence_ids: list[UUID] = Field(default_factory=list)
+    data_points: list[dict] = Field(default_factory=list)
+    artifact_id: UUID | None = None
+    asset_path: str | None = None
+    data_path: str | None = None
+    asset_checksum: str | None = None
+    data_checksum: str | None = None
+    preview_url: str | None = None
+    data_url: str | None = None
+    generated_at: str | None = None
     unit: str | None = None
     region: str | None = None
     time_range: str | None = None

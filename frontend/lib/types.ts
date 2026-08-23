@@ -347,6 +347,14 @@ export interface DraftChartSuggestion {
   status: string;
   description: string;
   evidence_ids: string[];
+  data_points: Array<Record<string, unknown>>;
+  asset_path?: string | null;
+  data_path?: string | null;
+  asset_checksum?: string | null;
+  data_checksum?: string | null;
+  preview_url?: string | null;
+  data_url?: string | null;
+  generated_at?: string | null;
   unit: string | null;
   region: string | null;
   time_range: string | null;

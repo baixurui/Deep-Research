@@ -473,6 +473,7 @@ def build_zip_files(
         files["report.pdf"] = build_pdf_report(task=task, draft=draft, created_at=manifest["created_at"])
     elif options.export_format == ExportFormat.PPTX_ZIP:
         files["report.pptx"] = build_pptx_report(task=task, draft=draft, created_at=manifest["created_at"])
+    files.update(chart_asset_export_files(draft))
     if traces:
         files["citations.json"] = json_dump([citation_snapshot(trace) for trace in traces])
     if quality_review is not None:
@@ -501,6 +502,10 @@ def export_file_size(content: ExportFileContent) -> int:
 
 
 def artifact_kind_for_file(name: str) -> str:
+    if name.startswith("charts/") and name.endswith(".svg"):
+        return "chart_svg"
+    if name.startswith("charts/") and name.endswith(".json"):
+        return "chart_data"
     return {
         "report.md": "report_markdown",
         "report.docx": "report_docx",
@@ -534,6 +539,29 @@ def deliverables_for_export_format(export_format: ExportFormat) -> list[dict]:
             {"path": "report.md", "kind": "report_markdown", "description": "与 PPTX 同源的 Markdown 正文。"},
         ]
     return [{"path": "report.md", "kind": "report_markdown", "description": "Markdown 报告正文。"}]
+
+
+def chart_asset_export_files(draft: ReportDraft) -> dict[str, ExportFileContent]:
+    files: dict[str, ExportFileContent] = {}
+    seen_names: set[str] = set()
+    storage_root = resolve_storage_root().resolve()
+    for suggestion in draft.chart_suggestions:
+        chart_id = str(suggestion.get("chart_id") or "chart")
+        safe_chart_id = re.sub(r"[^a-zA-Z0-9_-]+", "_", chart_id).strip("_") or "chart"
+        for source_key, extension in (("asset_path", "svg"), ("data_path", "json")):
+            path_value = suggestion.get(source_key)
+            if not path_value:
+                continue
+            path = Path(str(path_value))
+            resolved_path = path.resolve()
+            if not resolved_path.is_relative_to(storage_root) or not resolved_path.exists() or not resolved_path.is_file():
+                continue
+            archive_name = f"charts/{safe_chart_id}.{extension}"
+            if archive_name in seen_names:
+                continue
+            seen_names.add(archive_name)
+            files[archive_name] = resolved_path.read_bytes()
+    return files
 
 
 def build_docx_report(*, task: ResearchTask, draft: ReportDraft, created_at: str) -> bytes:

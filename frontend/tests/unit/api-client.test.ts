@@ -5,6 +5,8 @@ import {
   buildCitationTraceUrl,
   buildCitationsForDraftUrl,
   buildDraftForTaskUrl,
+  buildDraftChartDataUrl,
+  buildDraftChartSvgUrl,
   buildDraftGenerateUrl,
   buildDraftsForTaskUrl,
   buildEvidenceExtractUrl,
@@ -69,6 +71,8 @@ describe("api-client URL builders", () => {
     expect(buildDraftsForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/drafts");
     expect(buildLatestDraftForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/drafts/latest");
     expect(buildDraftForTaskUrl("task_001", "draft_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001");
+    expect(buildDraftChartSvgUrl("task_001", "draft_001", "chart_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/charts/chart_001/svg");
+    expect(buildDraftChartDataUrl("task_001", "draft_001", "chart_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/charts/chart_001/data");
     expect(buildDraftGenerateUrl("task_001")).toBe("/api/v1/research-tasks/task_001/drafts/generate");
   });
 

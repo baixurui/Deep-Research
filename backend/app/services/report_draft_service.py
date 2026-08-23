@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import math
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
+from xml.sax.saxutils import escape as xml_escape
 
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
@@ -21,6 +24,19 @@ from app.services.agent_run_service import AgentRunService
 from app.services.source_ingestion_service import resolve_storage_root
 
 GENERATOR_VERSION = "rule_based_report_v1"
+CHART_ASSET_GENERATOR_VERSION = "rule_based_chart_asset_v1"
+CHART_WIDTH = 960
+CHART_HEIGHT = 540
+CHART_GENERATED_FIELDS = {
+    "artifact_id",
+    "asset_path",
+    "data_path",
+    "asset_checksum",
+    "data_checksum",
+    "preview_url",
+    "data_url",
+    "generated_at",
+}
 
 
 SECTION_TEMPLATE: tuple[dict, ...] = (
@@ -96,6 +112,20 @@ class ReportDraftService:
         if draft is None or draft.task_id != task_id:
             raise ReportDraftError("报告初稿不存在。", status_code=404)
         return draft
+
+    def get_chart_asset_path(self, task_id: UUID, draft_id: UUID, chart_id: str, *, asset_kind: str) -> Path:
+        draft = self.get_draft(task_id, draft_id)
+        suggestion = find_chart_suggestion(draft, chart_id)
+        path_key = "asset_path" if asset_kind == "svg" else "data_path"
+        path_value = suggestion.get(path_key)
+        if not path_value:
+            raise ReportDraftError("图表资产尚未生成，请重新生成报告初稿。", status_code=404)
+        path = Path(str(path_value))
+        storage_root = resolve_storage_root().resolve()
+        resolved_path = path.resolve()
+        if not resolved_path.is_relative_to(storage_root) or not resolved_path.exists():
+            raise ReportDraftError("图表资产文件不存在，请重新生成报告初稿。", status_code=404)
+        return resolved_path
 
     def generate_draft(
         self,
@@ -271,24 +301,14 @@ class ReportDraftService:
     def _write_chart_artifacts(self, task: ResearchTask, draft: ReportDraft) -> list[WorkspaceArtifact]:
         artifacts: list[WorkspaceArtifact] = []
         for suggestion in draft.chart_suggestions:
+            asset_metadata = write_chart_asset_files(task.task_id, draft, suggestion)
             artifact = WorkspaceArtifact(
                 workspace=task.workspace,
                 task=task,
                 artifact_type="chart_draft",
                 owner_agent_id="CodeWizard",
-                status=WorkspaceArtifactStatus.DRAFT,
-                artifact_metadata={
-                    "draft_id": str(draft.draft_id),
-                    "version": draft.version,
-                    "chart_id": suggestion["chart_id"],
-                    "chart_type": suggestion["chart_type"],
-                    "title": suggestion["title"],
-                    "description": suggestion["description"],
-                    "evidence_ids": suggestion["evidence_ids"],
-                    "unit": suggestion.get("unit"),
-                    "region": suggestion.get("region"),
-                    "time_range": suggestion.get("time_range"),
-                },
+                status=WorkspaceArtifactStatus.READY,
+                artifact_metadata=chart_artifact_metadata(draft, suggestion, asset_metadata, GENERATOR_VERSION),
             )
             self.session.add(artifact)
             artifacts.append(artifact)
@@ -300,7 +320,23 @@ class ReportDraftService:
         suggestions = []
         for suggestion in draft.chart_suggestions:
             artifact = artifact_by_chart_id.get(suggestion["chart_id"])
-            suggestions.append({**suggestion, "artifact_id": str(artifact.artifact_id) if artifact else None})
+            if artifact is None:
+                suggestions.append({**suggestion, "artifact_id": None})
+                continue
+            suggestions.append(
+                {
+                    **suggestion,
+                    "status": "ready",
+                    "artifact_id": str(artifact.artifact_id),
+                    "asset_path": artifact.artifact_metadata.get("asset_path"),
+                    "data_path": artifact.artifact_metadata.get("data_path"),
+                    "asset_checksum": artifact.artifact_metadata.get("asset_checksum"),
+                    "data_checksum": artifact.artifact_metadata.get("data_checksum"),
+                    "preview_url": chart_asset_url(draft.task_id, draft.draft_id, suggestion["chart_id"], "svg"),
+                    "data_url": chart_asset_url(draft.task_id, draft.draft_id, suggestion["chart_id"], "data"),
+                    "generated_at": artifact.artifact_metadata.get("generated_at"),
+                }
+            )
         draft.chart_suggestions = suggestions
 
     def _mark_draft_pool(self, task: ResearchTask, status: WorkspacePoolStatus) -> None:
@@ -532,9 +568,27 @@ def chart_suggestion(chart_id: str, chart_type: str, title: str, description: st
         "status": "draft",
         "description": description,
         "evidence_ids": [str(item.evidence_id) for item in evidence],
+        "data_points": [chart_data_point(item, index) for index, item in enumerate(evidence, start=1)],
         "unit": first_value(evidence, "unit"),
         "region": first_value(evidence, "region"),
         "time_range": first_value(evidence, "time_range"),
+    }
+
+
+def chart_data_point(evidence: Evidence, index: int) -> dict:
+    return {
+        "evidence_id": str(evidence.evidence_id),
+        "label": evidence.metric_name or evidence.subject or f"证据 {index}",
+        "subject": evidence.subject,
+        "metric_name": evidence.metric_name,
+        "value_text": evidence.value_text,
+        "numeric_value": float(evidence.numeric_value) if evidence.numeric_value is not None else None,
+        "unit": evidence.unit,
+        "region": evidence.region,
+        "time_range": evidence.time_range,
+        "source_name": evidence.source.source_name if evidence.source else None,
+        "source_location": evidence.source_location,
+        "confidence_score": evidence.confidence_score,
     }
 
 
@@ -544,6 +598,275 @@ def first_value(evidence: list[Evidence], field_name: str) -> str | None:
         if value:
             return value
     return None
+
+
+def write_chart_asset_files(task_id: UUID, draft: ReportDraft, suggestion: dict) -> dict:
+    chart_id = safe_chart_id(str(suggestion["chart_id"]))
+    chart_dir = resolve_storage_root() / "charts" / str(task_id) / f"draft-v{draft.version}"
+    chart_dir.mkdir(parents=True, exist_ok=True)
+
+    data_payload = chart_data_payload(draft, suggestion)
+    data_content = json.dumps(data_payload, ensure_ascii=False, indent=2, sort_keys=True)
+    svg_content = render_chart_svg(data_payload)
+    svg_path = chart_dir / f"{chart_id}.svg"
+    data_path = chart_dir / f"{chart_id}.json"
+    svg_path.write_text(svg_content, encoding="utf-8")
+    data_path.write_text(data_content, encoding="utf-8")
+    return {
+        "asset_path": str(svg_path),
+        "data_path": str(data_path),
+        "asset_checksum": sha256_text(svg_content),
+        "data_checksum": sha256_text(data_content),
+        "generated_at": utc_now_iso(),
+        "asset_generator_version": CHART_ASSET_GENERATOR_VERSION,
+    }
+
+
+def chart_data_payload(draft: ReportDraft, suggestion: dict) -> dict:
+    return {
+        "chart_id": suggestion["chart_id"],
+        "chart_type": suggestion["chart_type"],
+        "title": suggestion["title"],
+        "description": suggestion["description"],
+        "draft_id": str(draft.draft_id),
+        "draft_version": draft.version,
+        "unit": suggestion.get("unit"),
+        "region": suggestion.get("region"),
+        "time_range": suggestion.get("time_range"),
+        "data_points": suggestion.get("data_points") or [],
+        "evidence_ids": suggestion.get("evidence_ids") or [],
+        "generator_version": CHART_ASSET_GENERATOR_VERSION,
+    }
+
+
+def chart_artifact_metadata(draft: ReportDraft, suggestion: dict, asset_metadata: dict, generator_version: str) -> dict:
+    return {
+        "draft_id": str(draft.draft_id),
+        "version": draft.version,
+        "chart_id": suggestion["chart_id"],
+        "chart_type": suggestion["chart_type"],
+        "title": suggestion["title"],
+        "description": suggestion["description"],
+        "evidence_ids": suggestion.get("evidence_ids", []),
+        "data_points": suggestion.get("data_points", []),
+        "unit": suggestion.get("unit"),
+        "region": suggestion.get("region"),
+        "time_range": suggestion.get("time_range"),
+        "generator_version": generator_version,
+        **asset_metadata,
+    }
+
+
+def find_chart_suggestion(draft: ReportDraft, chart_id: str) -> dict:
+    for suggestion in draft.chart_suggestions:
+        if suggestion.get("chart_id") == chart_id:
+            return suggestion
+    raise ReportDraftError("图表草稿不存在。", status_code=404)
+
+
+def strip_chart_asset_fields(suggestion: dict) -> dict:
+    return {key: value for key, value in suggestion.items() if key not in CHART_GENERATED_FIELDS}
+
+
+def chart_asset_url(task_id: UUID, draft_id: UUID, chart_id: str, asset_kind: str) -> str:
+    suffix = "data" if asset_kind == "data" else "svg"
+    return f"/api/v1/research-tasks/{task_id}/drafts/{draft_id}/charts/{chart_id}/{suffix}"
+
+
+def render_chart_svg(payload: dict) -> str:
+    chart_type = payload.get("chart_type")
+    if chart_type == "line":
+        return render_line_chart_svg(payload)
+    if chart_type == "bar":
+        return render_bar_chart_svg(payload)
+    if chart_type == "network":
+        return render_network_chart_svg(payload)
+    return render_table_chart_svg(payload)
+
+
+def render_svg_shell(payload: dict, body: str) -> str:
+    title = svg_text(str(payload.get("title") or "图表"), 48, 54, size=26, weight=700, color="#0f172a")
+    subtitle_value = str(payload.get("description") or "")
+    subtitle = svg_text(trim_sentence(subtitle_value, 92), 48, 86, size=14, color="#475569")
+    footer = svg_text(
+        f"数据来源：{len(payload.get('evidence_ids') or [])} 条证据 | 草稿 v{payload.get('draft_version')}",
+        48,
+        CHART_HEIGHT - 28,
+        size=12,
+        color="#64748b",
+    )
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{CHART_WIDTH}" height="{CHART_HEIGHT}" viewBox="0 0 {CHART_WIDTH} {CHART_HEIGHT}" role="img">
+  <rect width="{CHART_WIDTH}" height="{CHART_HEIGHT}" fill="#f8fafc"/>
+  <rect x="24" y="24" width="{CHART_WIDTH - 48}" height="{CHART_HEIGHT - 48}" rx="8" fill="#ffffff" stroke="#e2e8f0"/>
+  {title}
+  {subtitle}
+  {body}
+  {footer}
+</svg>"""
+
+
+def render_table_chart_svg(payload: dict) -> str:
+    rows = list(payload.get("data_points") or [])[:8]
+    y = 132
+    body = [
+        '<rect x="48" y="112" width="864" height="38" fill="#eff6ff" stroke="#bfdbfe"/>',
+        svg_text("指标", 68, 137, size=13, weight=700, color="#1e3a8a"),
+        svg_text("数值", 330, 137, size=13, weight=700, color="#1e3a8a"),
+        svg_text("地区/时间", 500, 137, size=13, weight=700, color="#1e3a8a"),
+        svg_text("来源", 690, 137, size=13, weight=700, color="#1e3a8a"),
+    ]
+    for index, row in enumerate(rows):
+        y += 38
+        fill = "#ffffff" if index % 2 == 0 else "#f8fafc"
+        body.append(f'<rect x="48" y="{y - 24}" width="864" height="38" fill="{fill}" stroke="#e2e8f0"/>')
+        body.append(svg_text(trim_sentence(str(row.get("label") or row.get("subject") or "-"), 28), 68, y, size=12, color="#334155"))
+        body.append(svg_text(trim_sentence(str(row.get("value_text") or row.get("numeric_value") or "-"), 18), 330, y, size=12, color="#0f172a"))
+        body.append(svg_text(trim_sentence(" / ".join(value for value in [row.get("region"), row.get("time_range")] if value) or "-", 22), 500, y, size=12, color="#334155"))
+        body.append(svg_text(trim_sentence(str(row.get("source_name") or "-"), 28), 690, y, size=12, color="#64748b"))
+    if not rows:
+        body.append(svg_text("暂无可渲染数据点", 48, 180, size=14, color="#94a3b8"))
+    return render_svg_shell(payload, "\n  ".join(body))
+
+
+def render_line_chart_svg(payload: dict) -> str:
+    points = numeric_chart_points(payload)
+    if len(points) < 2:
+        return render_table_chart_svg(payload)
+    min_value, max_value = numeric_domain([point["value"] for point in points])
+    plot = {"x": 76, "y": 126, "width": 812, "height": 306}
+    coordinates = []
+    for index, point in enumerate(points):
+        x = plot["x"] + (plot["width"] * index / max(len(points) - 1, 1))
+        y = plot["y"] + plot["height"] - ((point["value"] - min_value) / (max_value - min_value) * plot["height"])
+        coordinates.append((x, y, point))
+    path = " ".join(f"{'M' if index == 0 else 'L'} {x:.1f} {y:.1f}" for index, (x, y, _) in enumerate(coordinates))
+    body = [
+        chart_axes(plot),
+        f'<path d="{path}" fill="none" stroke="#2563eb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
+    ]
+    for x, y, point in coordinates:
+        body.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="5" fill="#2563eb"/>')
+        body.append(svg_text(compact_axis_label(point["label"]), int(x), plot["y"] + plot["height"] + 28, size=11, color="#64748b", anchor="middle"))
+        body.append(svg_text(format_number(point["value"]), int(x), int(y - 12), size=11, color="#0f172a", anchor="middle"))
+    body.append(svg_text(format_number(max_value), 52, plot["y"] + 5, size=11, color="#64748b", anchor="end"))
+    body.append(svg_text(format_number(min_value), 52, plot["y"] + plot["height"], size=11, color="#64748b", anchor="end"))
+    return render_svg_shell(payload, "\n  ".join(body))
+
+
+def render_bar_chart_svg(payload: dict) -> str:
+    points = numeric_chart_points(payload)[:8]
+    if not points:
+        return render_table_chart_svg(payload)
+    _, max_value = numeric_domain([0, *[point["value"] for point in points]])
+    plot = {"x": 76, "y": 126, "width": 812, "height": 306}
+    gap = 18
+    bar_width = max((plot["width"] - gap * (len(points) - 1)) / len(points), 28)
+    body = [chart_axes(plot)]
+    for index, point in enumerate(points):
+        height = point["value"] / max_value * plot["height"] if max_value else 0
+        x = plot["x"] + index * (bar_width + gap)
+        y = plot["y"] + plot["height"] - height
+        body.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{bar_width:.1f}" height="{height:.1f}" rx="4" fill="#059669"/>')
+        body.append(svg_text(format_number(point["value"]), int(x + bar_width / 2), int(y - 10), size=11, color="#0f172a", anchor="middle"))
+        body.append(svg_text(compact_axis_label(point["label"]), int(x + bar_width / 2), plot["y"] + plot["height"] + 28, size=11, color="#64748b", anchor="middle"))
+    return render_svg_shell(payload, "\n  ".join(body))
+
+
+def render_network_chart_svg(payload: dict) -> str:
+    rows = list(payload.get("data_points") or [])
+    subjects = list(dict.fromkeys(str(row.get("subject") or "综合事实") for row in rows))[:6]
+    if not subjects:
+        subjects = ["来源", "证据", "报告"]
+    center_x, center_y = CHART_WIDTH // 2, 286
+    radius = 168
+    body = [
+        f'<circle cx="{center_x}" cy="{center_y}" r="54" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>',
+        svg_text("行业结论", center_x, center_y + 5, size=15, weight=700, color="#1e3a8a", anchor="middle"),
+    ]
+    for index, subject in enumerate(subjects):
+        angle = (2 * math.pi * index / len(subjects)) - (math.pi / 2)
+        x = center_x + radius * math.cos(angle)
+        y = center_y + radius * math.sin(angle)
+        body.append(f'<line x1="{center_x}" y1="{center_y}" x2="{x:.1f}" y2="{y:.1f}" stroke="#cbd5e1" stroke-width="2"/>')
+        body.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="46" fill="#f8fafc" stroke="#94a3b8"/>')
+        body.append(svg_text(trim_sentence(subject, 10), int(x), int(y + 5), size=13, weight=700, color="#334155", anchor="middle"))
+    return render_svg_shell(payload, "\n  ".join(body))
+
+
+def numeric_chart_points(payload: dict) -> list[dict]:
+    result = []
+    for index, row in enumerate(payload.get("data_points") or [], start=1):
+        numeric_value = row.get("numeric_value")
+        if numeric_value is None:
+            continue
+        label = str(row.get("time_range") or row.get("label") or row.get("subject") or index)
+        result.append({"label": label, "value": float(numeric_value)})
+    return result
+
+
+def numeric_domain(values: list[float]) -> tuple[float, float]:
+    min_value = min(values)
+    max_value = max(values)
+    if min_value == max_value:
+        padding = abs(max_value) * 0.1 or 1
+        return min_value - padding, max_value + padding
+    padding = (max_value - min_value) * 0.08
+    return min_value - padding, max_value + padding
+
+
+def chart_axes(plot: dict) -> str:
+    x = plot["x"]
+    y = plot["y"]
+    width = plot["width"]
+    height = plot["height"]
+    grid_lines = []
+    for index in range(4):
+        gy = y + height * index / 3
+        grid_lines.append(f'<line x1="{x}" y1="{gy:.1f}" x2="{x + width}" y2="{gy:.1f}" stroke="#e2e8f0"/>')
+    return "\n  ".join(
+        [
+            *grid_lines,
+            f'<line x1="{x}" y1="{y}" x2="{x}" y2="{y + height}" stroke="#94a3b8"/>',
+            f'<line x1="{x}" y1="{y + height}" x2="{x + width}" y2="{y + height}" stroke="#94a3b8"/>',
+        ]
+    )
+
+
+def svg_text(
+    value: str,
+    x: int,
+    y: int,
+    *,
+    size: int,
+    color: str,
+    weight: int = 400,
+    anchor: str = "start",
+) -> str:
+    return (
+        f'<text x="{x}" y="{y}" font-family="Microsoft YaHei, Arial, sans-serif" font-size="{size}" '
+        f'font-weight="{weight}" fill="{color}" text-anchor="{anchor}">{xml_text(value)}</text>'
+    )
+
+
+def xml_text(value: object) -> str:
+    return xml_escape(str(value), {'"': "&quot;", "'": "&apos;"})
+
+
+def compact_axis_label(value: str) -> str:
+    cleaned = re.sub(r"\s+", "", value)
+    return cleaned if len(cleaned) <= 10 else f"{cleaned[:9]}…"
+
+
+def format_number(value: float) -> str:
+    return str(int(value)) if value.is_integer() else f"{value:.1f}"
+
+
+def safe_chart_id(value: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9_-]+", "_", value).strip("_") or "chart"
+
+
+def sha256_text(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def render_markdown(
