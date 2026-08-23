@@ -468,6 +468,62 @@ export interface CitationTraceGenerationResult {
   traces: CitationTrace[];
 }
 
+export type EvidenceMapNodeType = "section" | "claim" | "evidence" | "source" | "gap";
+
+export type EvidenceMapEdgeType = "section_claim" | "claim_evidence" | "claim_gap" | "evidence_source";
+
+export interface EvidenceMapNode {
+  node_id: string;
+  node_type: EvidenceMapNodeType | string;
+  entity_id: string | null;
+  label: string;
+  title: string;
+  subtitle: string | null;
+  status: string;
+  score: number | null;
+  group: string | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface EvidenceMapEdge {
+  edge_id: string;
+  source_node_id: string;
+  target_node_id: string;
+  edge_type: EvidenceMapEdgeType | string;
+  status: string;
+  label: string;
+  score: number | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface EvidenceMapSummary {
+  section_count: number;
+  claim_count: number;
+  evidence_count: number;
+  source_count: number;
+  gap_count: number;
+  node_count: number;
+  edge_count: number;
+  direct_support_count: number;
+  weak_support_count: number;
+  missing_evidence_count: number;
+  source_unavailable_count: number;
+  untraced_edge_count: number;
+  citation_coverage_percent: number;
+  direct_support_percent: number;
+}
+
+export interface EvidenceMap {
+  task_id: string;
+  draft_id: string;
+  draft_version: number;
+  report_template: string | null;
+  template_name: string | null;
+  nodes: EvidenceMapNode[];
+  edges: EvidenceMapEdge[];
+  summary: EvidenceMapSummary;
+}
+
 export interface QualityReviewCheck {
   check_id: string;
   name: string;

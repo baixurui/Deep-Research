@@ -2,7 +2,7 @@
 
 ## 1. 设计原则
 
-本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订、`F9` 版本导出、`F10` 博查资料发现、`F11` 资料质量增强、`F12` 资料发现导入护栏、`F13` DOCX 发布级导出、`F14` Agent 运行轨迹、`F15` PDF/PPTX 发布级导出、`F16` 图表资产落地、`F17` 首页任务工作台和 `V2-01` 报告模板体系增量。
+本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订、`F9` 版本导出、`F10` 博查资料发现、`F11` 资料质量增强、`F12` 资料发现导入护栏、`F13` DOCX 发布级导出、`F14` Agent 运行轨迹、`F15` PDF/PPTX 发布级导出、`F16` 图表资产落地、`F17` 首页任务工作台，以及 `V2-01` 报告模板体系、`V2-02` 模板感知资料发现、`V2-03` 交互式证据图谱增量。
 
 API 设计遵循以下原则：
 
@@ -591,6 +591,94 @@ API 设计遵循以下原则：
 
 ---
 
+## 10A. 交互式证据图谱
+
+### 查询最新初稿证据图谱
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/evidence-map/latest`
+
+返回当前任务最新报告初稿的证据图谱。若任务不存在或尚无报告初稿，返回 `404`。
+
+### 查询指定初稿证据图谱
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/{draft_id}/evidence-map`
+
+返回指定报告初稿的图谱投影。图谱只读取既有 ReportDraft、Evidence、Source 和 CitationTrace，不创建新的业务产物。
+
+响应核心字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `task_id` | uuid | 研究任务 ID |
+| `draft_id` | uuid | 报告初稿 ID |
+| `draft_version` | number | 报告初稿版本 |
+| `report_template` | string/null | 报告模板 key |
+| `template_name` | string/null | 报告模板名称 |
+| `nodes` | array | 图谱节点列表 |
+| `edges` | array | 图谱链路列表 |
+| `summary` | object | 图谱统计摘要 |
+
+`nodes` 关键字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `node_id` | string | 前端图谱节点 ID，例如 `claim:summary-C1` |
+| `node_type` | string | `section`、`claim`、`evidence`、`source` 或 `gap` |
+| `entity_id` | string/null | 对应业务对象 ID；缺口节点可为空或为缺失 Evidence ID |
+| `label` | string | 图谱短标签 |
+| `title` | string | 节点主标题 |
+| `subtitle` | string/null | 节点辅助信息 |
+| `status` | string | 节点状态，Claim/Evidence 会聚合溯源状态 |
+| `score` | number/null | 置信度或支撑分 |
+| `group` | string/null | 分组键，如章节或主题 |
+| `metadata` | object | 前端详情面板使用的补充字段 |
+
+`edges` 关键字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `edge_id` | string | 前端图谱链路 ID |
+| `source_node_id` | string | 起点节点 ID |
+| `target_node_id` | string | 终点节点 ID |
+| `edge_type` | string | `section_claim`、`claim_evidence`、`claim_gap` 或 `evidence_source` |
+| `status` | string | `direct_support`、`weak_support`、`missing_evidence`、`source_unavailable`、`untraced` 或来源/章节状态 |
+| `label` | string | 链路展示标签，例如 Citation label 或来源层级 |
+| `score` | number/null | CitationTrace 支撑分 |
+| `metadata` | object | 支撑说明、引用片段、citation_id 等追溯信息 |
+
+`summary` 关键字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `section_count` | number | 章节节点数 |
+| `claim_count` | number | Claim 节点数 |
+| `evidence_count` | number | Evidence 节点数 |
+| `source_count` | number | Source 节点数 |
+| `gap_count` | number | 补证缺口节点数 |
+| `node_count` | number | 总节点数 |
+| `edge_count` | number | 总链路数 |
+| `direct_support_count` | number | 直接支撑 Claim-Evidence 链路数 |
+| `weak_support_count` | number | 弱证据链路数 |
+| `missing_evidence_count` | number | 缺证链路数 |
+| `source_unavailable_count` | number | 来源不可复查链路数 |
+| `untraced_edge_count` | number | 尚未运行 CitationTrace 的 Claim-Evidence 链路数 |
+| `citation_coverage_percent` | number | 排除缺证和未溯源后的 Claim 覆盖率 |
+| `direct_support_percent` | number | 直接支撑 Claim 占比 |
+
+### 证据图谱规则
+
+- 图谱从 ReportDraft 的 `sections[].claims[].evidence_ids` 生成，保证未运行引用溯源前也能展示结构。
+- 若当前初稿已有 CitationTrace，Claim-Evidence 链路使用 `support_status`、`support_score`、`support_reason`、`citation_label` 和 `quote_excerpt`。
+- 若当前初稿尚无 CitationTrace，已绑定 Evidence 的 Claim-Evidence 链路标记为 `untraced`。
+- Claim 未绑定 Evidence 时生成 `gap` 节点和 `missing_evidence` 链路。
+- Draft 引用了当前任务不存在的 Evidence 时生成 `gap` 节点和 `source_unavailable` 链路。
+- Evidence 会连接到对应 Source；Source 不存在或不可用时，不伪造 Source 节点。
+- 图谱查询不写入 artifact、操作日志或 AgentRun，不改变 Shared Workspace 与任务状态。
+
+---
+
 ## 11. 引用溯源
 
 ### 查询指定初稿引用溯源
@@ -1138,6 +1226,7 @@ API 设计遵循以下原则：
 | `EVIDENCE_EXTRACTION_FAILED` | 证据抽取失败 | 检查来源解析结果后重试 |
 | `DRAFT_EVIDENCE_EMPTY` | 证据池为空，无法生成报告初稿 | 先接入资料并抽取证据 |
 | `DRAFT_NOT_FOUND` | 报告初稿不存在 | 先生成初稿或检查 `draft_id` |
+| `EVIDENCE_MAP_NOT_FOUND` | 证据图谱无法生成 | 先生成报告初稿或检查 `draft_id` |
 | `CITATION_TRACE_NOT_FOUND` | 引用溯源不存在 | 先生成引用溯源或检查 `draft_id` |
 | `QUALITY_REVIEW_NOT_FOUND` | 质量门禁记录不存在 | 先运行质量门禁或检查 `draft_id` |
 | `QUALITY_REVIEW_INPUT_MISSING` | 未生成引用溯源且不允许自动补全 | 先生成引用溯源或开启 `auto_trace` |
