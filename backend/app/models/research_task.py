@@ -44,6 +44,7 @@ class ResearchTask(Base):
     export_records: Mapped[list["ExportRecord"]] = relationship(back_populates="task", cascade="all, delete-orphan")
     agent_runs: Mapped[list["AgentRun"]] = relationship(back_populates="task", cascade="all, delete-orphan")
     artifacts: Mapped[list["WorkspaceArtifact"]] = relationship(back_populates="task", cascade="all, delete-orphan")
+    knowledge_graphs: Mapped[list["KnowledgeGraph"]] = relationship(back_populates="task", cascade="all, delete-orphan")
     operation_logs: Mapped[list["OperationLog"]] = relationship(back_populates="task", cascade="all, delete-orphan")
 
     def __init__(self, **kwargs):
@@ -67,3 +68,4 @@ from app.models.review_record import ReviewRecord
 from app.models.human_review import HumanReview
 from app.models.export_record import ExportRecord
 from app.models.workspace_artifact import WorkspaceArtifact
+from app.models.knowledge_graph import KnowledgeGraph

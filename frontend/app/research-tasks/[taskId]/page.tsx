@@ -3,9 +3,10 @@ import { notFound } from "next/navigation";
 
 import { AgentRunTimeline } from "../../../components/agent-run-timeline";
 import { SharedWorkspaceSummary } from "../../../components/shared-workspace-summary";
+import { TaskLifecycleActions } from "../../../components/task-lifecycle-actions";
 import { TaskStatusCard } from "../../../components/task-status-card";
 import { ApiError, getAgentRunsForTask, getLatestPlanForTask, getResearchTask, getSharedWorkspace } from "../../../lib/api-client";
-import { buildTaskDraftPath, buildTaskIngestionPath } from "../../../lib/routes";
+import { buildTaskDraftPath, buildTaskIngestionPath, buildTaskKnowledgeGraphPath } from "../../../lib/routes";
 import { isPlanWaitingConfirmation, reportTemplateDescription, reportTemplateLabel, taskStatusLabel } from "../../../lib/status";
 import type { AgentRun, ResearchPlan, SharedWorkspace } from "../../../lib/types";
 
@@ -37,6 +38,15 @@ export default async function ResearchTaskDetailPage({ params }: { params: Promi
           </span>
         )}
       </header>
+
+      <div className="mb-6 flex justify-end">
+        <Link
+          href={buildTaskKnowledgeGraphPath(task.task_id)}
+          className="inline-flex items-center justify-center rounded-md border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
+        >
+          查看知识图谱
+        </Link>
+      </div>
 
       {latestPlan && isWaitingForPlanConfirmation && (
         <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4">
@@ -84,7 +94,10 @@ export default async function ResearchTaskDetailPage({ params }: { params: Promi
           </section>
           <AgentRunTimeline runs={agentRuns} />
         </div>
-        <SharedWorkspaceSummary workspaceId={task.workspace_id ?? "未初始化"} workspace={workspace} />
+        <div className="space-y-6">
+          <SharedWorkspaceSummary workspaceId={task.workspace_id ?? "未初始化"} workspace={workspace} />
+          <TaskLifecycleActions taskId={task.task_id} status={task.status} />
+        </div>
       </section>
     </main>
   );

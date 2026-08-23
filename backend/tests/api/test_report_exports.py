@@ -93,6 +93,8 @@ def test_report_export_creates_traceable_zip_record_artifact_log_and_download(se
                 "sources.json",
                 "evidence-map.json",
                 "evidence-map.svg",
+                "knowledge-graph.json",
+                "knowledge-graph.svg",
             }.issubset(names)
             manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
             assert manifest["export_id"] == export["export_id"]
@@ -103,10 +105,18 @@ def test_report_export_creates_traceable_zip_record_artifact_log_and_download(se
             assert evidence_map["summary"]["node_count"] == manifest["evidence_map"]["node_count"]
             assert evidence_map["nodes"]
             assert archive.read("evidence-map.svg").decode("utf-8").startswith("<svg")
+            knowledge_graph = json.loads(archive.read("knowledge-graph.json").decode("utf-8"))
+            assert knowledge_graph["summary"]["node_count"] == manifest["knowledge_graph"]["node_count"]
+            assert knowledge_graph["summary"]["triple_count"] == manifest["knowledge_graph"]["triple_count"]
+            assert knowledge_graph["nodes"]
+            assert knowledge_graph["triples"]
+            assert archive.read("knowledge-graph.svg").decode("utf-8").startswith("<svg")
 
         evidence_map_artifacts = {item["path"]: item for item in export["included_artifacts"]}
         assert evidence_map_artifacts["evidence-map.json"]["kind"] == "evidence_map_snapshot"
         assert evidence_map_artifacts["evidence-map.svg"]["kind"] == "evidence_map_svg"
+        assert evidence_map_artifacts["knowledge-graph.json"]["kind"] == "knowledge_graph_snapshot"
+        assert evidence_map_artifacts["knowledge-graph.svg"]["kind"] == "knowledge_graph_svg"
 
         stored = session.scalars(select(ExportRecord).where(ExportRecord.task_id == task.task_id)).one()
         assert str(stored.export_id) == export["export_id"]
@@ -192,6 +202,33 @@ def test_report_export_can_exclude_evidence_map_snapshot(session):
             names = set(archive.namelist())
             assert "evidence-map.json" not in names
             assert "evidence-map.svg" not in names
+    finally:
+        if export_path and export_path.exists():
+            export_path.unlink()
+        app.dependency_overrides.clear()
+
+
+def test_report_export_can_exclude_knowledge_graph_snapshot(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    export_path: Path | None = None
+    try:
+        task, draft, _ = create_task_workspace_and_draft(session)
+
+        response = client.post(
+            f"/api/v1/research-tasks/{task.task_id}/drafts/{draft.draft_id}/exports",
+            json={"require_quality_passed": False, "include_knowledge_graph": False, "created_by": "exporter-1"},
+        )
+
+        assert response.status_code == 201
+        export = response.json()["export"]
+        export_path = Path(export["package_path"])
+        assert export["manifest"]["knowledge_graph"]["included"] is False
+        assert export["manifest"]["provenance_counts"]["knowledge_graph_node_count"] == 0
+        assert export["manifest"]["provenance_counts"]["knowledge_graph_edge_count"] == 0
+        with zipfile.ZipFile(export_path) as archive:
+            names = set(archive.namelist())
+            assert "knowledge-graph.json" not in names
+            assert "knowledge-graph.svg" not in names
     finally:
         if export_path and export_path.exists():
             export_path.unlink()

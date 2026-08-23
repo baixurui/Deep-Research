@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies import get_db
-from app.schemas.research_task import ResearchTaskCreate, ResearchTaskListItem, ResearchTaskRead
+from app.schemas.research_task import ResearchTaskCreate, ResearchTaskDeleteResult, ResearchTaskListItem, ResearchTaskRead
 from app.schemas.shared_workspace import SharedWorkspaceRead
 from app.services.research_task_service import ResearchTaskService
 from app.services.workspace_service import WorkspaceService
@@ -46,6 +46,14 @@ def get_research_task(task_id: UUID, db: Session = Depends(get_db)) -> ResearchT
         "created_by": task.created_by,
         "status": task.status,
     })
+
+
+@router.delete("/research-tasks/{task_id}", response_model=ResearchTaskDeleteResult)
+def delete_research_task(task_id: UUID, db: Session = Depends(get_db)) -> ResearchTaskDeleteResult:
+    result = ResearchTaskService(db).delete_task(task_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Research task not found")
+    return ResearchTaskDeleteResult.model_validate(result)
 
 
 @router.get("/shared-workspaces/{workspace_id}", response_model=SharedWorkspaceRead)

@@ -22,12 +22,15 @@ import {
   buildLatestDraftForTaskUrl,
   buildLatestCitationsForTaskUrl,
   buildLatestEvidenceMapForTaskUrl,
+  buildLatestKnowledgeGraphForTaskUrl,
   buildLatestExportForTaskUrl,
   buildLatestHumanReviewForTaskUrl,
   buildLatestQualityReviewForTaskUrl,
   buildLatestPlanForTaskUrl,
+  buildKnowledgeGraphForDraftUrl,
   buildPlanUrl,
   buildQualityReviewRunUrl,
+  buildRebuildKnowledgeGraphForDraftUrl,
   buildQualityReviewsForDraftUrl,
   buildReportChartRecipesUrl,
   buildReportTemplatesUrl,
@@ -38,12 +41,17 @@ import {
   buildSourcesForTaskUrl,
   buildTasksUrl,
   buildTaskUrl,
+  createResearchTask,
   createReportExport,
+  deleteResearchTask,
   getReportChartRecipes,
   importDiscoveredSources,
+  rebuildKnowledgeGraphForDraft,
   translateApiErrorMessage,
   updateDraftChart
 } from "../../lib/api-client";
+
+type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -108,6 +116,9 @@ describe("api-client URL builders", () => {
     expect(buildLatestCitationsForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/citations/latest");
     expect(buildEvidenceMapForDraftUrl("task_001", "draft_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/evidence-map");
     expect(buildLatestEvidenceMapForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/evidence-map/latest");
+    expect(buildKnowledgeGraphForDraftUrl("task_001", "draft_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/knowledge-graph");
+    expect(buildLatestKnowledgeGraphForTaskUrl("task_001")).toBe("/api/v1/research-tasks/task_001/knowledge-graph/latest");
+    expect(buildRebuildKnowledgeGraphForDraftUrl("task_001", "draft_001")).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/knowledge-graph/rebuild");
   });
 
   it("builds quality review URLs for a report draft", () => {
@@ -129,9 +140,55 @@ describe("api-client URL builders", () => {
   });
 });
 
+describe("api-client base URL selection", () => {
+  it("uses the public backend URL in the browser when configured", async () => {
+    const previousPublicApiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
+    process.env.NEXT_PUBLIC_API_BASE_URL = "http://127.0.0.1:8012";
+    vi.stubGlobal("window", {});
+    const fetchMock = vi.fn<FetchLike>(async () => {
+      return new Response(
+        JSON.stringify({
+          task_id: "task_001",
+          workspace_id: "workspace_001",
+          industry_name: "Industry",
+          region: "Region",
+          time_range: "2024-2026",
+          report_template: "industry_entry",
+          status: "planning",
+          created_at: "2026-08-23T00:00:00Z",
+          updated_at: "2026-08-23T00:00:00Z"
+        }),
+        { status: 201, headers: { "Content-Type": "application/json" } }
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      await createResearchTask({
+        industry_name: "Industry",
+        region: "Region",
+        time_range: "2024-2026",
+        research_goal: "Goal",
+        target_audience: "Audience",
+        exclusion_scope: "Scope",
+        report_template: "industry_entry",
+        created_by: "local-user"
+      });
+
+      expect(fetchMock.mock.calls[0][0]).toBe("http://127.0.0.1:8012/api/v1/research-tasks");
+    } finally {
+      if (previousPublicApiBaseUrl === undefined) {
+        delete process.env.NEXT_PUBLIC_API_BASE_URL;
+      } else {
+        process.env.NEXT_PUBLIC_API_BASE_URL = previousPublicApiBaseUrl;
+      }
+    }
+  });
+});
+
 describe("report export API payloads", () => {
   it("passes evidence map snapshot options when creating exports", async () => {
-    const fetchMock = vi.fn(async () => {
+    const fetchMock = vi.fn<FetchLike>(async () => {
       return new Response(
         JSON.stringify({
           task_id: "task_001",
@@ -165,20 +222,41 @@ describe("report export API payloads", () => {
 
     await createReportExport("task_001", "draft_001", {
       require_quality_passed: false,
-      include_evidence_map: false
+      include_evidence_map: false,
+      include_knowledge_graph: false
     });
 
     const requestBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
     expect(requestBody).toMatchObject({
       require_quality_passed: false,
-      include_evidence_map: false
+      include_evidence_map: false,
+      include_knowledge_graph: false
     });
+  });
+});
+
+describe("research task delete API", () => {
+  it("sends a DELETE request when permanently deleting a task", async () => {
+    const fetchMock = vi.fn<FetchLike>(async () => {
+      return new Response(JSON.stringify({ task_id: "task_001", status: "deleted", message: "research task permanently deleted" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await deleteResearchTask("task_001");
+
+    const requestUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(`${requestUrl.pathname}${requestUrl.search}`).toBe("/api/v1/research-tasks/task_001");
+    expect(fetchMock.mock.calls[0][1]?.method).toBe("DELETE");
+    expect(result.status).toBe("deleted");
   });
 });
 
 describe("report chart recipe API", () => {
   it("loads chart recipes with an optional report template filter", async () => {
-    const fetchMock = vi.fn(async () => {
+    const fetchMock = vi.fn<FetchLike>(async () => {
       return new Response(
         JSON.stringify([
           {
@@ -208,7 +286,7 @@ describe("report chart recipe API", () => {
 
 describe("report chart edit API", () => {
   it("passes chart edit payloads to the draft chart endpoint", async () => {
-    const fetchMock = vi.fn(async () => {
+    const fetchMock = vi.fn<FetchLike>(async () => {
       return new Response(
         JSON.stringify({
           task_id: "task_001",
@@ -280,7 +358,7 @@ describe("report chart edit API", () => {
 
 describe("source discovery API payloads", () => {
   it("passes manual quality confirmation when importing discovered sources", async () => {
-    const fetchMock = vi.fn(async () => {
+    const fetchMock = vi.fn<FetchLike>(async () => {
       return new Response(JSON.stringify({ task_id: "task_001", imported_count: 0, duplicate_count: 0, failed_count: 0, results: [], candidates: [] }), {
         status: 201,
         headers: { "Content-Type": "application/json" }
@@ -305,6 +383,79 @@ describe("source discovery API payloads", () => {
     expect(requestBody.candidates[0]).toMatchObject({
       candidate_id: "candidate_001",
       quality_confirmed: true
+    });
+  });
+});
+
+describe("knowledge graph API payloads", () => {
+  it("passes rebuild options to the knowledge graph endpoint", async () => {
+    const fetchMock = vi.fn<FetchLike>(async () => {
+      return new Response(
+        JSON.stringify({
+          created: true,
+          graph: {
+            task_id: "task_001",
+            draft_id: "draft_001",
+            draft_version: 1,
+            report_template: "industry_entry",
+            template_name: "行业研究",
+            graph_version: "knowledge_graph_triples_v1",
+            graph_fingerprint: "fingerprint",
+            generated_at: "2026-08-23T00:00:00Z",
+            enrichment_mode: "rule_based",
+            warnings: [],
+            snapshot_artifact_id: null,
+            snapshot_path: null,
+            snapshot_svg_path: null,
+            nodes: [],
+            edges: [],
+            triples: [],
+            summary: {
+              section_count: 0,
+              claim_count: 0,
+              evidence_count: 0,
+              source_count: 0,
+              gap_count: 0,
+              context_count: 0,
+              chart_count: 0,
+              entity_count: 0,
+              concept_count: 0,
+              indicator_count: 0,
+              company_count: 0,
+              policy_count: 0,
+              product_count: 0,
+              event_count: 0,
+              node_count: 0,
+              edge_count: 0,
+              triple_count: 0,
+              relation_count: 0,
+              direct_support_count: 0,
+              weak_support_count: 0,
+              missing_evidence_count: 0,
+              source_unavailable_count: 0,
+              untraced_edge_count: 0,
+              citation_coverage_percent: 0,
+              direct_support_percent: 0,
+              entity_mention_count: 0,
+              chart_link_count: 0,
+              node_type_counts: {},
+              relation_type_counts: {}
+            }
+          }
+        }),
+        { status: 201, headers: { "Content-Type": "application/json" } }
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await rebuildKnowledgeGraphForDraft("task_001", "draft_001", { force: true, created_by: "graph-user" });
+
+    const requestUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    const requestBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(`${requestUrl.pathname}${requestUrl.search}`).toBe("/api/v1/research-tasks/task_001/drafts/draft_001/knowledge-graph/rebuild");
+    expect(requestBody).toMatchObject({
+      force: true,
+      created_by: "graph-user"
     });
   });
 });

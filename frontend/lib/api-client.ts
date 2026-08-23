@@ -15,6 +15,9 @@ import type {
   HumanReviewApplyRequest,
   HumanReviewApplyResult,
   HumanReviewRevision,
+  KnowledgeGraphRead,
+  KnowledgeGraphRebuildRequest,
+  KnowledgeGraphRebuildResult,
   PlanConfirmation,
   QueuedPlanJob,
   QualityReview,
@@ -27,6 +30,7 @@ import type {
   ResearchSource,
   ResearchTask,
   ResearchTaskCreateInput,
+  ResearchTaskDeleteResult,
   ResearchTaskSummary,
   ReportTemplate,
   ReportTemplateKey,
@@ -54,7 +58,8 @@ function encodePathSegment(value: string): string {
 
 function buildApiUrl(path: string): string {
   if (typeof window !== "undefined") {
-    return path;
+    const publicApiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
+    return publicApiBaseUrl ? `${publicApiBaseUrl}${path}` : path;
   }
 
   const apiBaseUrl = process.env.API_BASE_URL ?? "http://127.0.0.1:8000";
@@ -445,6 +450,18 @@ export function buildEvidenceMapForDraftUrl(taskId: string, draftId: string): st
   return `${buildDraftForTaskUrl(taskId, draftId)}/evidence-map`;
 }
 
+export function buildLatestKnowledgeGraphForTaskUrl(taskId: string): string {
+  return `${API_PREFIX}/research-tasks/${encodePathSegment(taskId)}/knowledge-graph/latest`;
+}
+
+export function buildKnowledgeGraphForDraftUrl(taskId: string, draftId: string): string {
+  return `${buildDraftForTaskUrl(taskId, draftId)}/knowledge-graph`;
+}
+
+export function buildRebuildKnowledgeGraphForDraftUrl(taskId: string, draftId: string): string {
+  return `${buildKnowledgeGraphForDraftUrl(taskId, draftId)}/rebuild`;
+}
+
 export function buildQualityReviewsForDraftUrl(taskId: string, draftId: string): string {
   return `${buildDraftForTaskUrl(taskId, draftId)}/quality-reviews`;
 }
@@ -502,6 +519,12 @@ export function getReportChartRecipes(reportTemplate?: ReportTemplateKey | null)
 
 export function getResearchTask(taskId: string): Promise<ResearchTask> {
   return requestJson<ResearchTask>(buildTaskUrl(taskId));
+}
+
+export function deleteResearchTask(taskId: string): Promise<ResearchTaskDeleteResult> {
+  return requestJson<ResearchTaskDeleteResult>(buildTaskUrl(taskId), {
+    method: "DELETE"
+  });
 }
 
 export function getSharedWorkspace(workspaceId: string): Promise<SharedWorkspace> {
@@ -569,6 +592,28 @@ export function getLatestEvidenceMapForTask(taskId: string): Promise<EvidenceMap
 
 export function getEvidenceMapForDraft(taskId: string, draftId: string): Promise<EvidenceMap> {
   return requestJson<EvidenceMap>(buildEvidenceMapForDraftUrl(taskId, draftId));
+}
+
+export function getLatestKnowledgeGraphForTask(taskId: string): Promise<KnowledgeGraphRead> {
+  return requestJson<KnowledgeGraphRead>(buildLatestKnowledgeGraphForTaskUrl(taskId));
+}
+
+export function getKnowledgeGraphForDraft(taskId: string, draftId: string): Promise<KnowledgeGraphRead> {
+  return requestJson<KnowledgeGraphRead>(buildKnowledgeGraphForDraftUrl(taskId, draftId));
+}
+
+export function rebuildKnowledgeGraphForDraft(
+  taskId: string,
+  draftId: string,
+  payload: KnowledgeGraphRebuildRequest = {}
+): Promise<KnowledgeGraphRebuildResult> {
+  return requestJson<KnowledgeGraphRebuildResult>(buildRebuildKnowledgeGraphForDraftUrl(taskId, draftId), {
+    method: "POST",
+    body: JSON.stringify({
+      force: payload.force ?? false,
+      created_by: payload.created_by ?? "local-user"
+    })
+  });
 }
 
 export function getQualityReviewsForDraft(taskId: string, draftId: string): Promise<QualityReview[]> {
@@ -769,7 +814,8 @@ export function createReportExport(taskId: string, draftId: string, payload: Rep
       include_human_review: payload.include_human_review ?? true,
       include_evidence: payload.include_evidence ?? true,
       include_sources: payload.include_sources ?? true,
-      include_evidence_map: payload.include_evidence_map ?? true
+      include_evidence_map: payload.include_evidence_map ?? true,
+      include_knowledge_graph: payload.include_knowledge_graph ?? true
     })
   });
 }

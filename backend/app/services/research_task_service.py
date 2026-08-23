@@ -1,3 +1,5 @@
+import logging
+import shutil
 from uuid import UUID
 
 from sqlalchemy import desc, func, select
@@ -15,6 +17,10 @@ from app.models.shared_workspace import SharedWorkspace
 from app.models.review_record import ReviewRecord
 from app.models.source import Source
 from app.repositories.research_task_repository import ResearchTaskRepository
+from app.services.source_ingestion_service import resolve_storage_root
+
+
+logger = logging.getLogger(__name__)
 
 
 class ResearchTaskService:
@@ -31,6 +37,23 @@ class ResearchTaskService:
 
     def list_tasks(self) -> list[ResearchTask]:
         return self.repository.list()
+
+    def delete_task(self, task_id: UUID) -> dict | None:
+        task = self.repository.get(task_id)
+        if task is None:
+            return None
+
+        deleted_task_id = str(task.task_id)
+        self.repository.session.delete(task)
+        self.repository.session.commit()
+        removed_paths = self._purge_task_storage(task_id)
+        if removed_paths:
+            logger.info("Removed task storage for %s: %s", deleted_task_id, ", ".join(removed_paths))
+        return {
+            "task_id": deleted_task_id,
+            "status": "deleted",
+            "message": "research task permanently deleted",
+        }
 
     def list_task_summaries(self) -> list[dict]:
         tasks = self.repository.list()
@@ -61,6 +84,20 @@ class ResearchTaskService:
             )
             for task in tasks
         ]
+
+    def _purge_task_storage(self, task_id: UUID) -> list[str]:
+        storage_root = resolve_storage_root()
+        removed_paths: list[str] = []
+        for relative_dir in ("sources", "reports", "charts", "exports", "knowledge-graphs"):
+            task_dir = storage_root / relative_dir / str(task_id)
+            if not task_dir.exists():
+                continue
+            try:
+                shutil.rmtree(task_dir)
+                removed_paths.append(str(task_dir))
+            except OSError as error:
+                logger.warning("Failed to remove task storage path %s: %s", task_dir, error)
+        return removed_paths
 
     def _counts_by_task(self, model, task_ids: list[UUID], *conditions) -> dict[UUID, int]:
         if not task_ids:

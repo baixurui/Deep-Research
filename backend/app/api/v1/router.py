@@ -4,6 +4,7 @@ from app.api.v1.agent_runs import router as agent_runs_router
 from app.api.v1.citation_traces import router as citation_traces_router
 from app.api.v1.evidence import router as evidence_router
 from app.api.v1.evidence_maps import router as evidence_maps_router
+from app.api.v1.knowledge_graphs import router as knowledge_graphs_router
 from app.api.v1.health import router as health_router
 from app.api.v1.human_reviews import router as human_reviews_router
 from app.api.v1.jobs import router as jobs_router
@@ -27,6 +28,7 @@ api_router.include_router(sources_router)
 api_router.include_router(source_discovery_router)
 api_router.include_router(evidence_router)
 api_router.include_router(evidence_maps_router)
+api_router.include_router(knowledge_graphs_router)
 api_router.include_router(report_drafts_router)
 api_router.include_router(citation_traces_router)
 api_router.include_router(quality_reviews_router)

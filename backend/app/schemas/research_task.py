@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -32,6 +33,12 @@ class ResearchTaskRead(ResearchTaskCreate):
     task_id: UUID
     workspace_id: UUID | None = None
     status: TaskStatus
+
+
+class ResearchTaskDeleteResult(SchemaBase):
+    task_id: UUID
+    status: Literal["deleted"] = "deleted"
+    message: str = "research task permanently deleted"
 
 
 class ResearchTaskListItem(SchemaBase):

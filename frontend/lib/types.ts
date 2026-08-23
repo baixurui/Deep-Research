@@ -80,6 +80,12 @@ export interface ResearchTask extends ResearchTaskCreateInput {
   status: TaskStatus;
 }
 
+export interface ResearchTaskDeleteResult {
+  task_id: string;
+  status: "deleted";
+  message: string;
+}
+
 export interface SharedWorkspace {
   workspace_id: string;
   task_id: string;
@@ -583,6 +589,159 @@ export interface EvidenceMap {
   summary: EvidenceMapSummary;
 }
 
+export type KnowledgeGraphNodeType =
+  | "task"
+  | "draft"
+  | "section"
+  | "claim"
+  | "chart"
+  | "evidence"
+  | "source"
+  | "gap"
+  | "industry"
+  | "region"
+  | "time_range"
+  | "goal"
+  | "audience"
+  | "scope"
+  | "template"
+  | "entity"
+  | "company"
+  | "organization"
+  | "policy"
+  | "product"
+  | "indicator"
+  | "event"
+  | "concept";
+
+export type KnowledgeGraphEdgeType =
+  | "task_context"
+  | "task_draft"
+  | "draft_base_map"
+  | "section_claim"
+  | "claim_evidence"
+  | "claim_gap"
+  | "evidence_source"
+  | "draft_chart"
+  | "chart_evidence"
+  | "chart_indicator"
+  | "section_concept"
+  | "task_entity"
+  | "draft_entity"
+  | "section_entity"
+  | "claim_entity"
+  | "evidence_entity"
+  | "source_entity"
+  | "chart_entity"
+  | "entity_related";
+
+export interface KnowledgeGraphNode {
+  node_id: string;
+  node_type: KnowledgeGraphNodeType | string;
+  entity_id: string | null;
+  label: string;
+  title: string;
+  subtitle: string | null;
+  status: string;
+  score: number | null;
+  group: string | null;
+  aliases: string[];
+  provenance: Array<Record<string, unknown>>;
+  metadata: Record<string, unknown>;
+}
+
+export interface KnowledgeGraphEdge {
+  edge_id: string;
+  source_node_id: string;
+  target_node_id: string;
+  edge_type: KnowledgeGraphEdgeType | string;
+  status: string;
+  label: string;
+  score: number | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface KnowledgeGraphTriple {
+  triple_id: string;
+  subject_node_id: string;
+  subject_label: string;
+  subject_type: KnowledgeGraphNodeType | string;
+  predicate: KnowledgeGraphEdgeType | string;
+  predicate_label: string;
+  object_node_id: string;
+  object_label: string;
+  object_type: KnowledgeGraphNodeType | string;
+  status: string;
+  score: number | null;
+  evidence_ids: string[];
+  source_ids: string[];
+  provenance: Array<Record<string, unknown>>;
+  metadata: Record<string, unknown>;
+}
+
+export interface KnowledgeGraphSummary {
+  section_count: number;
+  claim_count: number;
+  evidence_count: number;
+  source_count: number;
+  gap_count: number;
+  context_count: number;
+  chart_count: number;
+  entity_count: number;
+  concept_count: number;
+  indicator_count: number;
+  company_count: number;
+  policy_count: number;
+  product_count: number;
+  event_count: number;
+  node_count: number;
+  edge_count: number;
+  triple_count: number;
+  relation_count: number;
+  direct_support_count: number;
+  weak_support_count: number;
+  missing_evidence_count: number;
+  source_unavailable_count: number;
+  untraced_edge_count: number;
+  citation_coverage_percent: number;
+  direct_support_percent: number;
+  entity_mention_count: number;
+  chart_link_count: number;
+  node_type_counts: Record<string, number>;
+  relation_type_counts: Record<string, number>;
+}
+
+export interface KnowledgeGraphRead {
+  task_id: string;
+  draft_id: string;
+  graph_id: string | null;
+  draft_version: number;
+  report_template: string | null;
+  template_name: string | null;
+  graph_version: string;
+  graph_fingerprint: string;
+  generated_at: string;
+  enrichment_mode: string;
+  warnings: string[];
+  snapshot_artifact_id: string | null;
+  snapshot_path: string | null;
+  snapshot_svg_path: string | null;
+  nodes: KnowledgeGraphNode[];
+  edges: KnowledgeGraphEdge[];
+  triples: KnowledgeGraphTriple[];
+  summary: KnowledgeGraphSummary;
+}
+
+export interface KnowledgeGraphRebuildRequest {
+  force?: boolean;
+  created_by?: string;
+}
+
+export interface KnowledgeGraphRebuildResult {
+  created: boolean;
+  graph: KnowledgeGraphRead;
+}
+
 export interface QualityReviewCheck {
   check_id: string;
   name: string;
@@ -753,6 +912,7 @@ export interface ReportExportCreateRequest {
   include_evidence?: boolean;
   include_sources?: boolean;
   include_evidence_map?: boolean;
+  include_knowledge_graph?: boolean;
 }
 
 export interface ReportExportCreateResult {
