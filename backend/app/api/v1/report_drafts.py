@@ -7,8 +7,14 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.v1.dependencies import get_db
-from app.schemas.report_draft import ReportDraftGenerateRequest, ReportDraftGenerationResult, ReportDraftRead
-from app.services.report_draft_service import ReportDraftError, ReportDraftGenerationSummary, ReportDraftService
+from app.schemas.report_draft import (
+    DraftChartUpdateRequest,
+    DraftChartUpdateResult,
+    ReportDraftGenerateRequest,
+    ReportDraftGenerationResult,
+    ReportDraftRead,
+)
+from app.services.report_draft_service import DraftChartUpdateSummary, ReportDraftError, ReportDraftGenerationSummary, ReportDraftService
 
 router = APIRouter()
 
@@ -43,6 +49,20 @@ def get_report_draft_chart_data(task_id: UUID, draft_id: UUID, chart_id: str, db
     return FileResponse(path, media_type="application/json", filename=path.name)
 
 
+@router.patch("/research-tasks/{task_id}/drafts/{draft_id}/charts/{chart_id}", response_model=DraftChartUpdateResult)
+def update_report_draft_chart(
+    task_id: UUID,
+    draft_id: UUID,
+    chart_id: str,
+    payload: DraftChartUpdateRequest,
+    db: Session = Depends(get_db),
+) -> DraftChartUpdateResult:
+    update_payload = payload.model_dump(exclude_unset=True)
+    update_payload["edited_by"] = payload.edited_by
+    result = run_drafts(lambda: ReportDraftService(db).update_chart(task_id, draft_id, chart_id, update=update_payload))
+    return serialize_chart_update_result(result)
+
+
 @router.post(
     "/research-tasks/{task_id}/drafts/generate",
     response_model=ReportDraftGenerationResult,
@@ -75,5 +95,16 @@ def serialize_generation_result(result: ReportDraftGenerationSummary) -> ReportD
         sections_ready_count=result.sections_ready_count,
         sections_needing_evidence_count=result.sections_needing_evidence_count,
         chart_count=result.chart_count,
+        draft=ReportDraftRead.model_validate(result.draft),
+    )
+
+
+def serialize_chart_update_result(result: DraftChartUpdateSummary) -> DraftChartUpdateResult:
+    return DraftChartUpdateResult(
+        task_id=result.task_id,
+        draft_id=result.draft_id,
+        chart_id=result.chart_id,
+        updated=result.updated,
+        chart=result.chart,
         draft=ReportDraftRead.model_validate(result.draft),
     )

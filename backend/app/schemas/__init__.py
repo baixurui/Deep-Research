@@ -9,7 +9,11 @@ from app.schemas.research_plan import (
 )
 from app.schemas.quality_review import QualityReviewRead, QualityReviewRunRequest, QualityReviewRunResult
 from app.schemas.report_draft import (
+    DraftChartDataPointUpdate,
+    DraftChartInterpretationUpdate,
     DraftChartSuggestionRead,
+    DraftChartUpdateRequest,
+    DraftChartUpdateResult,
     DraftClaimRead,
     DraftSectionRead,
     ReportDraftGenerateRequest,
@@ -42,6 +46,8 @@ __all__ = [
     "ReportDraftGenerateRequest",
     "ReportDraftGenerationResult",
     "ReportDraftRead",
+    "DraftChartDataPointUpdate",
+    "DraftChartInterpretationUpdate",
     "ReportTemplateRead",
     "ReportTemplateSectionRead",
     "ResearchTaskCreate",
@@ -49,6 +55,8 @@ __all__ = [
     "ResearchTaskRead",
     "SchemaBase",
     "DraftChartSuggestionRead",
+    "DraftChartUpdateRequest",
+    "DraftChartUpdateResult",
     "DraftClaimRead",
     "DraftSectionRead",
     "EvidenceExtractRequest",

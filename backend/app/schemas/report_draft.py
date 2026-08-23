@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -49,6 +50,10 @@ class DraftChartSuggestionRead(SchemaBase):
     region: str | None = None
     time_range: str | None = None
     report_template: str | None = None
+    edit_revision: int = 0
+    last_edited_at: str | None = None
+    last_edited_by: str | None = None
+    edit_history: list[dict] = Field(default_factory=list)
 
 
 class ReportDraftRead(SchemaBase):
@@ -75,6 +80,38 @@ class ReportDraftGenerateRequest(SchemaBase):
     max_evidence_per_section: int = Field(default=5, ge=1, le=12)
 
 
+class DraftChartDataPointUpdate(SchemaBase):
+    evidence_id: UUID | None = None
+    included: bool = True
+    label: str | None = Field(default=None, min_length=1, max_length=160)
+    value_text: str | None = Field(default=None, max_length=120)
+    numeric_value: float | None = None
+    unit: str | None = Field(default=None, max_length=64)
+    region: str | None = Field(default=None, max_length=120)
+    time_range: str | None = Field(default=None, max_length=120)
+    source_name: str | None = Field(default=None, max_length=255)
+    source_location: str | None = Field(default=None, max_length=255)
+
+
+class DraftChartInterpretationUpdate(SchemaBase):
+    summary: str | None = Field(default=None, min_length=1, max_length=800)
+    key_observations: list[str] | None = Field(default=None, max_length=6)
+    review_notes: list[str] | None = Field(default=None, max_length=6)
+
+
+class DraftChartUpdateRequest(SchemaBase):
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    chart_type: Literal["table", "line", "bar", "network"] | None = None
+    description: str | None = Field(default=None, min_length=1, max_length=800)
+    unit: str | None = Field(default=None, max_length=64)
+    region: str | None = Field(default=None, max_length=120)
+    time_range: str | None = Field(default=None, max_length=120)
+    data_points: list[DraftChartDataPointUpdate] | None = Field(default=None, min_length=1, max_length=20)
+    interpretation: DraftChartInterpretationUpdate | None = None
+    edit_note: str | None = Field(default=None, max_length=500)
+    edited_by: str = Field(default="local-user", min_length=1, max_length=255)
+
+
 class ReportDraftGenerationResult(SchemaBase):
     task_id: UUID
     created: bool
@@ -82,4 +119,13 @@ class ReportDraftGenerationResult(SchemaBase):
     sections_ready_count: int
     sections_needing_evidence_count: int
     chart_count: int
+    draft: ReportDraftRead
+
+
+class DraftChartUpdateResult(SchemaBase):
+    task_id: UUID
+    draft_id: UUID
+    chart_id: str
+    updated: bool
+    chart: DraftChartSuggestionRead
     draft: ReportDraftRead

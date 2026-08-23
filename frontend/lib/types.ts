@@ -371,10 +371,12 @@ export interface DraftChartInterpretation {
   generator_version?: string | null;
 }
 
+export type DraftChartType = "table" | "line" | "bar" | "network";
+
 export interface DraftChartSuggestion {
   chart_id: string;
   artifact_id?: string | null;
-  chart_type: string;
+  chart_type: DraftChartType | string;
   title: string;
   status: string;
   description: string;
@@ -392,6 +394,10 @@ export interface DraftChartSuggestion {
   region: string | null;
   time_range: string | null;
   report_template?: string | null;
+  edit_revision?: number;
+  last_edited_at?: string | null;
+  last_edited_by?: string | null;
+  edit_history?: Array<Record<string, unknown>>;
 }
 
 export interface ResearchReportDraft {
@@ -425,6 +431,47 @@ export interface ReportDraftGenerationResult {
   sections_ready_count: number;
   sections_needing_evidence_count: number;
   chart_count: number;
+  draft: ResearchReportDraft;
+}
+
+export interface DraftChartDataPointUpdate {
+  evidence_id?: string | null;
+  included?: boolean;
+  label?: string | null;
+  value_text?: string | null;
+  numeric_value?: number | null;
+  unit?: string | null;
+  region?: string | null;
+  time_range?: string | null;
+  source_name?: string | null;
+  source_location?: string | null;
+}
+
+export interface DraftChartInterpretationUpdate {
+  summary?: string | null;
+  key_observations?: string[] | null;
+  review_notes?: string[] | null;
+}
+
+export interface DraftChartUpdateRequest {
+  title?: string | null;
+  chart_type?: DraftChartType | null;
+  description?: string | null;
+  unit?: string | null;
+  region?: string | null;
+  time_range?: string | null;
+  data_points?: DraftChartDataPointUpdate[] | null;
+  interpretation?: DraftChartInterpretationUpdate | null;
+  edit_note?: string | null;
+  edited_by?: string;
+}
+
+export interface DraftChartUpdateResult {
+  task_id: string;
+  draft_id: string;
+  chart_id: string;
+  updated: boolean;
+  chart: DraftChartSuggestion;
   draft: ResearchReportDraft;
 }
 

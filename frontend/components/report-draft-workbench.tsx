@@ -276,7 +276,7 @@ function ChartPanel({ draft }: { draft: ResearchReportDraft }) {
 }
 
 function ChartPreview({ draft, chart }: { draft: ResearchReportDraft; chart: DraftChartSuggestion }) {
-  const src = chart.preview_url ?? buildDraftChartSvgUrl(draft.task_id, draft.draft_id, chart.chart_id);
+  const src = chartPreviewUrl(chart.preview_url ?? buildDraftChartSvgUrl(draft.task_id, draft.draft_id, chart.chart_id), chart);
   if (!src) {
     return <div className="flex aspect-[16/9] items-center justify-center bg-slate-50 text-xs text-slate-400">图表资产未生成</div>;
   }
@@ -361,4 +361,9 @@ function draftTemplateLabel(draft: ResearchReportDraft): string {
 
 function shortChecksum(value: string): string {
   return `${value.slice(0, 8)}...${value.slice(-6)}`;
+}
+
+function chartPreviewUrl(baseUrl: string, chart: DraftChartSuggestion): string {
+  const version = chart.asset_checksum ?? chart.generated_at ?? chart.last_edited_at ?? String(chart.edit_revision ?? "");
+  return version ? `${baseUrl}?v=${encodeURIComponent(version)}` : baseUrl;
 }

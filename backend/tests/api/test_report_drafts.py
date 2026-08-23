@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from app.api.v1.dependencies import get_db
 from app.main import app
+from app.models.agent_run import AgentRun
 from app.models.enums import PlanStatus, TaskStatus, WorkspaceArtifactStatus, WorkspaceInitStatus, WorkspacePoolStatus
 from app.models.evidence import Evidence
 from app.models.operation_log import OperationLog
@@ -239,6 +240,116 @@ def test_generate_report_draft_creates_versioned_markdown_artifacts_and_updates_
         assert draft_snapshot["chart_suggestions"][0]["interpretation"]["summary"] == first_chart["interpretation"]["summary"]
         assert chart_asset_snapshot["chart_id"] == first_chart["chart_id"]
         assert chart_asset_snapshot["interpretation"]["summary"] == first_chart["interpretation"]["summary"]
+    if export_path and export_path.exists():
+        export_path.unlink()
+    app.dependency_overrides.clear()
+
+
+def test_update_report_draft_chart_rewrites_assets_markdown_and_export_manifest(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    export_path: Path | None = None
+    task = create_task_with_workspace(session)
+    source = create_source(session, task)
+    add_evidence(session, task, source)
+    generated = client.post(f"/api/v1/research-tasks/{task.task_id}/drafts/generate", json={"created_by": "writer-1"}).json()["draft"]
+    original_chart = generated["chart_suggestions"][0]
+    original_data_checksum = original_chart["data_checksum"]
+    point_updates = []
+    for index, point in enumerate(original_chart["data_points"]):
+        point_updates.append(
+            {
+                "evidence_id": point["evidence_id"],
+                "included": index < 2,
+                "label": f"Edited point {index + 1}",
+                "value_text": "99%" if index == 0 else point.get("value_text"),
+                "numeric_value": 99 if index == 0 else point.get("numeric_value"),
+                "unit": "%" if index == 0 else point.get("unit"),
+                "region": point.get("region"),
+                "time_range": point.get("time_range"),
+                "source_name": point.get("source_name"),
+                "source_location": point.get("source_location"),
+            }
+        )
+
+    update_response = client.patch(
+        f"/api/v1/research-tasks/{task.task_id}/drafts/{generated['draft_id']}/charts/{original_chart['chart_id']}",
+        json={
+            "title": "Edited Chart Title",
+            "chart_type": "bar",
+            "description": "Edited chart description for review.",
+            "unit": "%",
+            "data_points": point_updates,
+            "interpretation": {
+                "summary": "Manual chart interpretation for export review.",
+                "key_observations": ["Manual observation"],
+                "review_notes": ["Manual review note"],
+            },
+            "edit_note": "Tighten chart for management review.",
+            "edited_by": "chart-editor-1",
+        },
+    )
+
+    assert update_response.status_code == 200
+    result = update_response.json()
+    assert result["updated"] is True
+    chart = result["chart"]
+    assert chart["title"] == "Edited Chart Title"
+    assert chart["chart_type"] == "bar"
+    assert chart["edit_revision"] == 1
+    assert chart["last_edited_by"] == "chart-editor-1"
+    assert chart["interpretation"]["summary"] == "Manual chart interpretation for export review."
+    assert chart["interpretation"]["generator_version"] == "manual_chart_edit_v1"
+    assert len(chart["data_points"]) == min(2, len(original_chart["data_points"]))
+    assert chart["data_points"][0]["label"] == "Edited point 1"
+    assert chart["data_points"][0]["numeric_value"] == 99
+    assert chart["data_checksum"] != original_data_checksum
+    assert "Edited Chart Title" in result["draft"]["markdown"]
+    assert "Manual chart interpretation for export review." in result["draft"]["markdown"]
+    assert result["draft"]["metadata"]["chart_edit_count"] == 1
+
+    data_response = client.get(chart["data_url"])
+    assert data_response.status_code == 200
+    chart_data = data_response.json()
+    assert chart_data["title"] == "Edited Chart Title"
+    assert chart_data["edit_revision"] == 1
+    assert chart_data["last_edited_by"] == "chart-editor-1"
+    assert chart_data["interpretation"]["summary"] == "Manual chart interpretation for export review."
+
+    artifact = session.get(WorkspaceArtifact, UUID(chart["artifact_id"]))
+    assert artifact is not None
+    assert artifact.artifact_metadata["title"] == "Edited Chart Title"
+    assert artifact.artifact_metadata["edit_revision"] == 1
+    assert artifact.artifact_metadata["last_edited_by"] == "chart-editor-1"
+
+    log = session.scalars(select(OperationLog).where(OperationLog.task_id == task.task_id, OperationLog.action == "chart_suggestion_updated")).one()
+    assert log.actor_id == "chart-editor-1"
+    assert "title" in log.details["changed_fields"]
+    assert log.details["chart_artifact_id"] == chart["artifact_id"]
+    agent_run = next(
+        run
+        for run in session.scalars(select(AgentRun).where(AgentRun.task_id == task.task_id)).all()
+        if run.output_summary.get("action") == "chart_asset_regeneration"
+    )
+    assert agent_run.output_summary["generator_version"] == "manual_chart_edit_v1"
+
+    export_response = client.post(
+        f"/api/v1/research-tasks/{task.task_id}/drafts/{generated['draft_id']}/exports",
+        json={"require_quality_passed": False, "include_quality_review": False, "created_by": "exporter-1"},
+    )
+    assert export_response.status_code == 201
+    export = export_response.json()["export"]
+    export_path = Path(export["package_path"])
+    with zipfile.ZipFile(export_path) as archive:
+        manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+        draft_snapshot = json.loads(archive.read("draft.json").decode("utf-8"))
+        chart_asset_snapshot = json.loads(archive.read(f"charts/{chart['chart_id']}.json").decode("utf-8"))
+        manifest_entry = next(item for item in manifest["chart_interpretations"] if item["chart_id"] == chart["chart_id"])
+        assert manifest_entry["summary"] == "Manual chart interpretation for export review."
+        assert manifest_entry["edit_revision"] == 1
+        assert manifest_entry["last_edited_by"] == "chart-editor-1"
+        assert draft_snapshot["chart_suggestions"][0]["title"] == "Edited Chart Title"
+        assert chart_asset_snapshot["title"] == "Edited Chart Title"
+        assert chart_asset_snapshot["edit_revision"] == 1
     if export_path and export_path.exists():
         export_path.unlink()
     app.dependency_overrides.clear()

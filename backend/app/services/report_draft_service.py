@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import re
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +29,7 @@ from app.services.source_ingestion_service import resolve_storage_root
 GENERATOR_VERSION = "rule_based_report_v1"
 CHART_ASSET_GENERATOR_VERSION = "rule_based_chart_asset_v1"
 CHART_INTERPRETATION_GENERATOR_VERSION = "rule_based_chart_interpretation_v1"
+CHART_EDIT_GENERATOR_VERSION = "manual_chart_edit_v1"
 CHART_WIDTH = 960
 CHART_HEIGHT = 540
 CHART_GENERATED_FIELDS = {
@@ -40,6 +42,11 @@ CHART_GENERATED_FIELDS = {
     "data_url",
     "generated_at",
 }
+CHART_EDITABLE_FIELDS = ("title", "chart_type", "description", "unit", "region", "time_range")
+CHART_REQUIRED_EDITABLE_FIELDS = {"title", "chart_type", "description"}
+CHART_DATA_POINT_EDITABLE_FIELDS = ("label", "value_text", "numeric_value", "unit", "region", "time_range", "source_name", "source_location")
+CHART_INTERPRETATION_EDITABLE_FIELDS = ("summary", "key_observations", "review_notes")
+CHART_EDIT_HISTORY_LIMIT = 10
 
 
 @dataclass(frozen=True)
@@ -50,6 +57,16 @@ class ReportDraftGenerationSummary:
     sections_ready_count: int
     sections_needing_evidence_count: int
     chart_count: int
+    draft: ReportDraft
+
+
+@dataclass(frozen=True)
+class DraftChartUpdateSummary:
+    task_id: UUID
+    draft_id: UUID
+    chart_id: str
+    updated: bool
+    chart: dict
     draft: ReportDraft
 
 
@@ -96,6 +113,104 @@ class ReportDraftService:
         if not resolved_path.is_relative_to(storage_root) or not resolved_path.exists():
             raise ReportDraftError("图表资产文件不存在，请重新生成报告初稿。", status_code=404)
         return resolved_path
+
+    def update_chart(self, task_id: UUID, draft_id: UUID, chart_id: str, *, update: dict) -> DraftChartUpdateSummary:
+        task = self._get_ready_task(task_id)
+        draft = self.get_draft(task_id, draft_id)
+        original_suggestion = deepcopy(find_chart_suggestion(draft, chart_id))
+        edited_by = str(update.get("edited_by") or "local-user").strip() or "local-user"
+        edit_note = clean_optional_string(update.get("edit_note"))
+        edited_at = utc_now_iso()
+
+        updated_suggestion, changed_fields = apply_chart_update(
+            original_suggestion,
+            update,
+            edited_at=edited_at,
+            edited_by=edited_by,
+            edit_note=edit_note,
+        )
+        if not changed_fields:
+            return DraftChartUpdateSummary(
+                task_id=task_id,
+                draft_id=draft_id,
+                chart_id=chart_id,
+                updated=False,
+                chart=original_suggestion,
+                draft=draft,
+            )
+
+        artifact = self._upsert_chart_artifact(task, draft, original_suggestion, updated_suggestion)
+        updated_suggestion = chart_suggestion_with_artifact(draft, updated_suggestion, artifact)
+        draft.chart_suggestions = replace_chart_suggestion(draft.chart_suggestions, chart_id, updated_suggestion)
+
+        evidence = self._load_evidence_in_order(task_id, draft.evidence_ids)
+        evidence_aliases = {item.evidence_id: f"E{index}" for index, item in enumerate(evidence, start=1)}
+        if draft.draft_metadata.get("report_template"):
+            task.report_template = get_report_template(draft.draft_metadata.get("report_template")).key
+        data_cutoff = str(draft.draft_metadata.get("data_cutoff") or infer_data_cutoff(evidence))
+        draft.markdown = render_markdown(
+            task,
+            draft.title,
+            draft.version,
+            data_cutoff,
+            draft.sections,
+            evidence,
+            evidence_aliases,
+            draft.chart_suggestions,
+            draft.coverage,
+        )
+        markdown_path = self._write_markdown_file(task.task_id, draft.version, draft.markdown)
+        draft.draft_metadata = chart_edit_draft_metadata(
+            draft.draft_metadata,
+            chart_id=chart_id,
+            changed_fields=changed_fields,
+            edited_by=edited_by,
+            edited_at=edited_at,
+            edit_note=edit_note,
+            markdown_path=markdown_path,
+        )
+        self._update_report_artifact_metadata(draft, markdown_path)
+        self._write_chart_update_operation_log(
+            task=task,
+            draft=draft,
+            original_suggestion=original_suggestion,
+            updated_suggestion=updated_suggestion,
+            changed_fields=changed_fields,
+            edited_by=edited_by,
+            edit_note=edit_note,
+            artifact=artifact,
+        )
+        AgentRunService(self.session).record(
+            task=task,
+            agent_id="CodeWizard",
+            input_summary={
+                "action": "chart_asset_regeneration",
+                "draft_id": str(draft.draft_id),
+                "draft_version": draft.version,
+                "chart_id": chart_id,
+                "changed_fields": changed_fields,
+            },
+            output_summary={
+                "action": "chart_asset_regeneration",
+                "chart_id": chart_id,
+                "chart_artifact_id": str(artifact.artifact_id),
+                "asset_checksum": updated_suggestion.get("asset_checksum"),
+                "data_checksum": updated_suggestion.get("data_checksum"),
+                "generator_version": CHART_EDIT_GENERATOR_VERSION,
+            },
+            status="succeeded",
+            handoff_to="CriticMaster",
+        )
+        self._mark_chart_pool(task, WorkspacePoolStatus.ACTIVE)
+        self.session.commit()
+        return DraftChartUpdateSummary(
+            task_id=task_id,
+            draft_id=draft_id,
+            chart_id=chart_id,
+            updated=True,
+            chart=updated_suggestion,
+            draft=draft,
+        )
 
     def generate_draft(
         self,
@@ -243,6 +358,15 @@ class ReportDraftService:
         statement = select(Evidence).where(Evidence.task_id == task_id).order_by(desc(Evidence.confidence_score), Evidence.created_at)
         return list(self.session.scalars(statement).all())
 
+    def _load_evidence_in_order(self, task_id: UUID, evidence_ids: list) -> list[Evidence]:
+        ordered_ids = [str(evidence_id) for evidence_id in evidence_ids if evidence_id]
+        if not ordered_ids:
+            return []
+        uuid_ids = [UUID(evidence_id) for evidence_id in ordered_ids]
+        statement = select(Evidence).where(Evidence.task_id == task_id, Evidence.evidence_id.in_(uuid_ids))
+        evidence_by_id = {str(item.evidence_id): item for item in self.session.scalars(statement).all()}
+        return [evidence_by_id[evidence_id] for evidence_id in ordered_ids if evidence_id in evidence_by_id]
+
     def _latest_draft(self, task_id: UUID) -> ReportDraft | None:
         return self.session.scalars(select(ReportDraft).where(ReportDraft.task_id == task_id).order_by(desc(ReportDraft.version))).first()
 
@@ -305,21 +429,102 @@ class ReportDraftService:
             if artifact is None:
                 suggestions.append({**suggestion, "artifact_id": None})
                 continue
-            suggestions.append(
-                {
-                    **suggestion,
-                    "status": "ready",
-                    "artifact_id": str(artifact.artifact_id),
-                    "asset_path": artifact.artifact_metadata.get("asset_path"),
-                    "data_path": artifact.artifact_metadata.get("data_path"),
-                    "asset_checksum": artifact.artifact_metadata.get("asset_checksum"),
-                    "data_checksum": artifact.artifact_metadata.get("data_checksum"),
-                    "preview_url": chart_asset_url(draft.task_id, draft.draft_id, suggestion["chart_id"], "svg"),
-                    "data_url": chart_asset_url(draft.task_id, draft.draft_id, suggestion["chart_id"], "data"),
-                    "generated_at": artifact.artifact_metadata.get("generated_at"),
-                }
-            )
+            suggestions.append(chart_suggestion_with_artifact(draft, suggestion, artifact))
         draft.chart_suggestions = suggestions
+
+    def _upsert_chart_artifact(
+        self,
+        task: ResearchTask,
+        draft: ReportDraft,
+        original_suggestion: dict,
+        updated_suggestion: dict,
+    ) -> WorkspaceArtifact:
+        asset_metadata = write_chart_asset_files(task.task_id, draft, updated_suggestion)
+        artifact = self._find_chart_artifact(draft, original_suggestion)
+        if artifact is None:
+            artifact = WorkspaceArtifact(
+                workspace=task.workspace,
+                task=task,
+                artifact_type="chart_draft",
+                owner_agent_id="CodeWizard",
+                status=WorkspaceArtifactStatus.READY,
+                artifact_metadata={},
+            )
+            self.session.add(artifact)
+        artifact.owner_agent_id = "CodeWizard"
+        artifact.status = WorkspaceArtifactStatus.READY
+        artifact.artifact_metadata = chart_artifact_metadata(draft, updated_suggestion, asset_metadata, CHART_EDIT_GENERATOR_VERSION)
+        self.session.flush()
+        return artifact
+
+    def _find_chart_artifact(self, draft: ReportDraft, suggestion: dict) -> WorkspaceArtifact | None:
+        artifact_id = suggestion.get("artifact_id")
+        if artifact_id:
+            try:
+                artifact = self.session.get(WorkspaceArtifact, UUID(str(artifact_id)))
+            except ValueError:
+                artifact = None
+            if artifact is not None and artifact.task_id == draft.task_id and artifact.artifact_type == "chart_draft":
+                return artifact
+        statement = select(WorkspaceArtifact).where(WorkspaceArtifact.task_id == draft.task_id, WorkspaceArtifact.artifact_type == "chart_draft")
+        for artifact in self.session.scalars(statement).all():
+            metadata = artifact.artifact_metadata or {}
+            if metadata.get("draft_id") == str(draft.draft_id) and metadata.get("chart_id") == suggestion.get("chart_id"):
+                return artifact
+        return None
+
+    def _update_report_artifact_metadata(self, draft: ReportDraft, markdown_path: Path) -> None:
+        statement = select(WorkspaceArtifact).where(WorkspaceArtifact.task_id == draft.task_id, WorkspaceArtifact.artifact_type == "report_draft_markdown")
+        for artifact in self.session.scalars(statement).all():
+            metadata = artifact.artifact_metadata or {}
+            if metadata.get("draft_id") != str(draft.draft_id):
+                continue
+            artifact.artifact_metadata = {
+                **metadata,
+                "path": str(markdown_path),
+                "title": draft.title,
+                "status": draft.status.value,
+                "evidence_ids": draft.evidence_ids,
+                "coverage": draft.coverage,
+                "chart_edit_count": draft.draft_metadata.get("chart_edit_count", 0),
+                "last_chart_edited_at": draft.draft_metadata.get("last_chart_edited_at"),
+                "last_chart_edited_by": draft.draft_metadata.get("last_chart_edited_by"),
+            }
+            break
+
+    def _write_chart_update_operation_log(
+        self,
+        *,
+        task: ResearchTask,
+        draft: ReportDraft,
+        original_suggestion: dict,
+        updated_suggestion: dict,
+        changed_fields: list[str],
+        edited_by: str,
+        edit_note: str | None,
+        artifact: WorkspaceArtifact,
+    ) -> None:
+        self.session.add(
+            OperationLog(
+                task=task,
+                actor_id=edited_by,
+                action="chart_suggestion_updated",
+                target_type="report_draft_chart",
+                target_id=f"{draft.draft_id}:{updated_suggestion.get('chart_id')}",
+                details={
+                    "draft_id": str(draft.draft_id),
+                    "draft_version": draft.version,
+                    "chart_id": updated_suggestion.get("chart_id"),
+                    "changed_fields": changed_fields,
+                    "edit_revision": updated_suggestion.get("edit_revision"),
+                    "edit_note": edit_note,
+                    "previous": chart_update_snapshot(original_suggestion),
+                    "current": chart_update_snapshot(updated_suggestion),
+                    "chart_artifact_id": str(artifact.artifact_id),
+                    "generator_version": CHART_EDIT_GENERATOR_VERSION,
+                },
+            )
+        )
 
     def _mark_draft_pool(self, task: ResearchTask, status: WorkspacePoolStatus) -> None:
         if task.workspace is None:
@@ -405,6 +610,223 @@ def draft_generation_output_summary(
         "coverage_percent": draft.coverage.get("coverage_percent"),
         "generator_version": GENERATOR_VERSION,
     }
+
+
+def apply_chart_update(suggestion: dict, update: dict, *, edited_at: str, edited_by: str, edit_note: str | None) -> tuple[dict, list[str]]:
+    updated = deepcopy(suggestion)
+    changed_fields: list[str] = []
+
+    for field in CHART_EDITABLE_FIELDS:
+        if field not in update:
+            continue
+        value = normalize_chart_field(field, update.get(field))
+        if updated.get(field) != value:
+            updated[field] = value
+            changed_fields.append(field)
+
+    if "data_points" in update:
+        data_points = normalize_chart_data_points(updated.get("data_points") or [], update.get("data_points") or [])
+        if data_points != (updated.get("data_points") or []):
+            updated["data_points"] = data_points
+            updated["evidence_ids"] = [point["evidence_id"] for point in data_points if point.get("evidence_id")]
+            changed_fields.append("data_points")
+            changed_fields.append("evidence_ids")
+
+    interpretation_patch = update.get("interpretation") if isinstance(update.get("interpretation"), dict) else None
+    interpretation, interpretation_changed = apply_chart_interpretation_update(
+        suggestion.get("interpretation") or {},
+        updated,
+        interpretation_patch,
+        auto_refresh=bool({"title", "chart_type", "description", "data_points"} & set(changed_fields)),
+        edited_at=edited_at,
+        edited_by=edited_by,
+    )
+    if interpretation_changed:
+        updated["interpretation"] = interpretation
+        changed_fields.append("interpretation")
+
+    changed_fields = dedupe_preserving_order(changed_fields)
+    if changed_fields:
+        edit_record = {
+            "edited_at": edited_at,
+            "edited_by": edited_by,
+            "edit_note": edit_note,
+            "changed_fields": changed_fields,
+            "generator_version": CHART_EDIT_GENERATOR_VERSION,
+        }
+        history = list(updated.get("edit_history") or [])
+        updated["edit_history"] = [*history, edit_record][-CHART_EDIT_HISTORY_LIMIT:]
+        updated["edit_revision"] = int(updated.get("edit_revision") or 0) + 1
+        updated["last_edited_at"] = edited_at
+        updated["last_edited_by"] = edited_by
+    return updated, changed_fields
+
+
+def normalize_chart_field(field: str, value) -> str | None:
+    if field in CHART_REQUIRED_EDITABLE_FIELDS:
+        cleaned = str(value or "").strip()
+        if not cleaned:
+            raise ReportDraftError("图表标题、类型和说明不能为空。", status_code=422)
+        if field == "chart_type" and cleaned not in {"table", "line", "bar", "network"}:
+            raise ReportDraftError("图表类型不在允许范围内。", status_code=422)
+        return cleaned
+    return clean_optional_string(value)
+
+
+def normalize_chart_data_points(existing_points: list[dict], point_updates: list[dict]) -> list[dict]:
+    existing_by_evidence_id = {str(point.get("evidence_id")): point for point in existing_points if point.get("evidence_id")}
+    normalized: list[dict] = []
+    for index, point_update in enumerate(point_updates):
+        patch = point_update if isinstance(point_update, dict) else {}
+        if patch.get("included") is False:
+            continue
+        evidence_id = str(patch.get("evidence_id")) if patch.get("evidence_id") else None
+        base = deepcopy(existing_by_evidence_id.get(evidence_id or "") or (existing_points[index] if index < len(existing_points) else {}))
+        if evidence_id:
+            base["evidence_id"] = evidence_id
+        if not base.get("evidence_id"):
+            raise ReportDraftError("图表数据点必须保留证据 ID。", status_code=422)
+        for field in CHART_DATA_POINT_EDITABLE_FIELDS:
+            if field not in patch:
+                continue
+            if field == "numeric_value":
+                base[field] = normalize_optional_float(patch.get(field))
+            elif field == "label":
+                label = str(patch.get(field) or "").strip()
+                if not label:
+                    raise ReportDraftError("图表数据点标签不能为空。", status_code=422)
+                base[field] = label
+            else:
+                base[field] = clean_optional_string(patch.get(field))
+        base["label"] = str(base.get("label") or base.get("subject") or "数据点").strip()
+        normalized.append(base)
+    if not normalized:
+        raise ReportDraftError("图表至少需要保留一个数据点。", status_code=422)
+    return normalized
+
+
+def normalize_optional_float(value) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError) as error:
+        raise ReportDraftError("图表数值必须是有效数字。", status_code=422) from error
+
+
+def apply_chart_interpretation_update(
+    current_interpretation: dict,
+    suggestion: dict,
+    patch: dict | None,
+    *,
+    auto_refresh: bool,
+    edited_at: str,
+    edited_by: str,
+) -> tuple[dict, bool]:
+    updated = deepcopy(current_interpretation)
+    profile = chart_data_profile([], suggestion.get("data_points") or [])
+    if auto_refresh and patch is None:
+        updated["summary"] = chart_interpretation_summary(title=suggestion["title"], chart_type=suggestion["chart_type"], profile=profile)
+        updated["key_observations"] = chart_key_observations(title=suggestion["title"], chart_type=suggestion["chart_type"], profile=profile)
+        updated["review_notes"] = chart_review_notes(chart_type=suggestion["chart_type"], profile=profile)
+        updated["generator_version"] = CHART_INTERPRETATION_GENERATOR_VERSION
+
+    if patch is not None:
+        for field in CHART_INTERPRETATION_EDITABLE_FIELDS:
+            if field not in patch:
+                continue
+            if field == "summary":
+                summary = str(patch.get(field) or "").strip()
+                if not summary:
+                    raise ReportDraftError("图表解读摘要不能为空。", status_code=422)
+                updated[field] = summary
+            else:
+                updated[field] = normalize_string_list(patch.get(field))
+        updated["generator_version"] = CHART_EDIT_GENERATOR_VERSION
+        updated["last_edited_at"] = edited_at
+        updated["last_edited_by"] = edited_by
+
+    updated["data_profile"] = profile
+    updated["source_description"] = suggestion.get("description")
+    if suggestion.get("report_template"):
+        updated.setdefault("template_key", suggestion.get("report_template"))
+    return updated, updated != (current_interpretation or {})
+
+
+def normalize_string_list(value) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ReportDraftError("图表解读列表格式不正确。", status_code=422)
+    result = [str(item).strip() for item in value if str(item).strip()]
+    return result[:6]
+
+
+def clean_optional_string(value) -> str | None:
+    if value is None:
+        return None
+    cleaned = str(value).strip()
+    return cleaned or None
+
+
+def replace_chart_suggestion(chart_suggestions: list[dict], chart_id: str, replacement: dict) -> list[dict]:
+    return [deepcopy(replacement) if suggestion.get("chart_id") == chart_id else deepcopy(suggestion) for suggestion in chart_suggestions]
+
+
+def chart_edit_draft_metadata(
+    metadata: dict,
+    *,
+    chart_id: str,
+    changed_fields: list[str],
+    edited_by: str,
+    edited_at: str,
+    edit_note: str | None,
+    markdown_path: Path,
+) -> dict:
+    edit_record = {
+        "chart_id": chart_id,
+        "edited_at": edited_at,
+        "edited_by": edited_by,
+        "edit_note": edit_note,
+        "changed_fields": changed_fields,
+        "generator_version": CHART_EDIT_GENERATOR_VERSION,
+    }
+    history = list((metadata or {}).get("chart_edit_history") or [])
+    return {
+        **(metadata or {}),
+        "markdown_path": str(markdown_path),
+        "chart_edit_count": int((metadata or {}).get("chart_edit_count") or 0) + 1,
+        "last_chart_id": chart_id,
+        "last_chart_edited_at": edited_at,
+        "last_chart_edited_by": edited_by,
+        "last_chart_changed_fields": changed_fields,
+        "chart_edit_history": [*history, edit_record][-CHART_EDIT_HISTORY_LIMIT:],
+    }
+
+
+def chart_update_snapshot(suggestion: dict) -> dict:
+    interpretation = suggestion.get("interpretation") if isinstance(suggestion.get("interpretation"), dict) else {}
+    return {
+        "chart_id": suggestion.get("chart_id"),
+        "chart_type": suggestion.get("chart_type"),
+        "title": suggestion.get("title"),
+        "description": suggestion.get("description"),
+        "evidence_count": len(suggestion.get("evidence_ids") or []),
+        "data_point_count": len(suggestion.get("data_points") or []),
+        "interpretation_summary": interpretation.get("summary"),
+        "edit_revision": suggestion.get("edit_revision", 0),
+    }
+
+
+def dedupe_preserving_order(values) -> list:
+    seen = set()
+    result = []
+    for value in values:
+        if value in seen:
+            continue
+        seen.add(value)
+        result.append(value)
+    return result
 
 
 def build_report_draft(task: ResearchTask, evidence: list[Evidence], *, version: int, max_evidence_per_section: int) -> dict:
@@ -666,12 +1088,15 @@ def build_chart_interpretation(
 
 
 def chart_data_profile(evidence: list[Evidence], data_points: list[dict]) -> dict:
-    subjects = sorted({item.subject for item in evidence if item.subject})
-    metrics = sorted({item.metric_name for item in evidence if item.metric_name})
-    sources = sorted({item.source.source_name for item in evidence if item.source and item.source.source_name})
-    regions = sorted({item.region for item in evidence if item.region})
-    time_ranges = sorted({item.time_range for item in evidence if item.time_range})
-    units = sorted({item.unit for item in evidence if item.unit})
+    subjects = sorted({item.subject for item in evidence if item.subject} | {str(point.get("subject")) for point in data_points if point.get("subject")})
+    metrics = sorted({item.metric_name for item in evidence if item.metric_name} | {str(point.get("metric_name")) for point in data_points if point.get("metric_name")})
+    sources = sorted(
+        {item.source.source_name for item in evidence if item.source and item.source.source_name}
+        | {str(point.get("source_name")) for point in data_points if point.get("source_name")}
+    )
+    regions = sorted({item.region for item in evidence if item.region} | {str(point.get("region")) for point in data_points if point.get("region")})
+    time_ranges = sorted({item.time_range for item in evidence if item.time_range} | {str(point.get("time_range")) for point in data_points if point.get("time_range")})
+    units = sorted({item.unit for item in evidence if item.unit} | {str(point.get("unit")) for point in data_points if point.get("unit")})
     numeric_points = [point for point in data_points if point.get("numeric_value") is not None]
     profile = {
         "evidence_count": len(evidence),
@@ -817,6 +1242,10 @@ def chart_data_payload(draft: ReportDraft, suggestion: dict) -> dict:
         "data_points": suggestion.get("data_points") or [],
         "evidence_ids": suggestion.get("evidence_ids") or [],
         "interpretation": suggestion.get("interpretation") or {},
+        "edit_revision": suggestion.get("edit_revision", 0),
+        "last_edited_at": suggestion.get("last_edited_at"),
+        "last_edited_by": suggestion.get("last_edited_by"),
+        "edit_history": suggestion.get("edit_history") or [],
         "generator_version": CHART_ASSET_GENERATOR_VERSION,
     }
 
@@ -836,8 +1265,27 @@ def chart_artifact_metadata(draft: ReportDraft, suggestion: dict, asset_metadata
         "region": suggestion.get("region"),
         "time_range": suggestion.get("time_range"),
         "report_template": suggestion.get("report_template") or draft.draft_metadata.get("report_template"),
+        "edit_revision": suggestion.get("edit_revision", 0),
+        "last_edited_at": suggestion.get("last_edited_at"),
+        "last_edited_by": suggestion.get("last_edited_by"),
+        "edit_history": suggestion.get("edit_history") or [],
         "generator_version": generator_version,
         **asset_metadata,
+    }
+
+
+def chart_suggestion_with_artifact(draft: ReportDraft, suggestion: dict, artifact: WorkspaceArtifact) -> dict:
+    return {
+        **suggestion,
+        "status": "ready",
+        "artifact_id": str(artifact.artifact_id),
+        "asset_path": artifact.artifact_metadata.get("asset_path"),
+        "data_path": artifact.artifact_metadata.get("data_path"),
+        "asset_checksum": artifact.artifact_metadata.get("asset_checksum"),
+        "data_checksum": artifact.artifact_metadata.get("data_checksum"),
+        "preview_url": chart_asset_url(draft.task_id, draft.draft_id, suggestion["chart_id"], "svg"),
+        "data_url": chart_asset_url(draft.task_id, draft.draft_id, suggestion["chart_id"], "data"),
+        "generated_at": artifact.artifact_metadata.get("generated_at"),
     }
 
 

@@ -976,6 +976,9 @@ def chart_interpretation_manifest_entries(chart_suggestions: list[dict]) -> list
                 "summary": interpretation.get("summary"),
                 "key_observation_count": len(interpretation.get("key_observations") or []),
                 "review_note_count": len(interpretation.get("review_notes") or []),
+                "edit_revision": chart.get("edit_revision", 0),
+                "last_edited_at": chart.get("last_edited_at"),
+                "last_edited_by": chart.get("last_edited_by"),
                 "generator_version": interpretation.get("generator_version"),
             }
         )
