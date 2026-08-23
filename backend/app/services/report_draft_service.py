@@ -21,6 +21,7 @@ from app.models.research_plan import ResearchPlan
 from app.models.research_task import ResearchTask
 from app.models.workspace_artifact import WorkspaceArtifact
 from app.services.agent_run_service import AgentRunService
+from app.services.report_template_catalog import ReportTemplateDefinition, get_report_template
 from app.services.source_ingestion_service import resolve_storage_root
 
 GENERATOR_VERSION = "rule_based_report_v1"
@@ -39,37 +40,103 @@ CHART_GENERATED_FIELDS = {
 }
 
 
-SECTION_TEMPLATE: tuple[dict, ...] = (
-    {
-        "section_id": "executive_summary",
-        "title": "摘要与关键结论",
-        "subjects": ("市场规模", "增长趋势", "竞争格局", "政策监管", "基础设施", "财务经营", "用户需求", "综合事实"),
-        "min_evidence": 2,
-    },
-    {
-        "section_id": "scope_method",
-        "title": "研究范围与方法",
-        "subjects": (),
-        "min_evidence": 0,
-    },
-    {"section_id": "market_growth", "title": "市场规模与增长趋势", "subjects": ("市场规模", "增长趋势"), "min_evidence": 1},
-    {"section_id": "competition", "title": "竞争格局与主要玩家", "subjects": ("竞争格局",), "min_evidence": 1},
-    {"section_id": "policy", "title": "政策监管与合规边界", "subjects": ("政策监管",), "min_evidence": 1},
-    {"section_id": "value_chain", "title": "产业链与基础设施", "subjects": ("基础设施",), "min_evidence": 1},
-    {"section_id": "demand_business", "title": "用户需求与商业模式", "subjects": ("用户需求", "财务经营"), "min_evidence": 1},
-    {
-        "section_id": "risks",
-        "title": "风险与不确定性",
-        "subjects": ("政策监管", "竞争格局", "财务经营", "综合事实"),
-        "min_evidence": 1,
-    },
-    {
-        "section_id": "entry_opportunities",
-        "title": "进入机会与后续补证清单",
-        "subjects": ("市场规模", "增长趋势", "竞争格局", "用户需求", "基础设施"),
-        "min_evidence": 2,
-    },
-)
+@dataclass(frozen=True)
+class ChartRecipe:
+    chart_id: str
+    chart_type: str
+    title: str
+    description: str
+    subjects: tuple[str, ...] = ()
+    numeric_only: bool = False
+    min_points: int = 1
+    limit: int = 8
+    require_trend: bool = False
+
+
+CHART_RECIPES: dict[str, ChartRecipe] = {
+    "metric_table": ChartRecipe(
+        chart_id="metric_table",
+        chart_type="table",
+        title="关键指标表",
+        description="整理证据池中的指标、数值、单位、地区和时间口径。",
+        numeric_only=True,
+        min_points=1,
+        limit=12,
+    ),
+    "trend_chart": ChartRecipe(
+        chart_id="trend_chart",
+        chart_type="line",
+        title="趋势图草稿",
+        description="根据多期或多指标数值生成趋势图草稿，后续需复核口径一致性。",
+        numeric_only=True,
+        min_points=2,
+        limit=8,
+        require_trend=True,
+    ),
+    "player_comparison": ChartRecipe(
+        chart_id="player_comparison",
+        chart_type="bar",
+        title="玩家对比图草稿",
+        description="对竞争份额、集中度或主要玩家信息进行对比展示。",
+        subjects=("竞争格局",),
+        min_points=1,
+        limit=8,
+    ),
+    "industry_chain": ChartRecipe(
+        chart_id="industry_chain",
+        chart_type="network",
+        title="产业链与约束关系图草稿",
+        description="把基础设施、监管和需求侧证据组织为产业链关系草稿。",
+        subjects=("基础设施", "政策监管", "用户需求"),
+        min_points=1,
+        limit=8,
+    ),
+    "competitor_scorecard": ChartRecipe(
+        chart_id="competitor_scorecard",
+        chart_type="table",
+        title="竞品评分卡草稿",
+        description="汇总竞争格局、用户需求和经营指标，形成玩家对比评分卡。",
+        subjects=("竞争格局", "用户需求", "财务经营"),
+        min_points=1,
+        limit=12,
+    ),
+    "positioning_map": ChartRecipe(
+        chart_id="positioning_map",
+        chart_type="network",
+        title="定位差异关系图草稿",
+        description="把玩家、客群、能力和渠道证据组织为定位关系图。",
+        subjects=("竞争格局", "用户需求", "基础设施", "综合事实"),
+        min_points=1,
+        limit=8,
+    ),
+    "policy_timeline": ChartRecipe(
+        chart_id="policy_timeline",
+        chart_type="table",
+        title="政策事件与影响矩阵草稿",
+        description="按政策监管证据整理政策动作、影响对象和后续观察点。",
+        subjects=("政策监管",),
+        min_points=1,
+        limit=12,
+    ),
+    "policy_impact_network": ChartRecipe(
+        chart_id="policy_impact_network",
+        chart_type="network",
+        title="政策影响路径图草稿",
+        description="连接政策监管、市场规模、竞争格局和基础设施证据，展示影响路径。",
+        subjects=("政策监管", "市场规模", "增长趋势", "竞争格局", "基础设施"),
+        min_points=2,
+        limit=10,
+    ),
+    "compliance_gap_table": ChartRecipe(
+        chart_id="compliance_gap_table",
+        chart_type="table",
+        title="合规缺口清单草稿",
+        description="整理政策约束、待补证缺口和潜在响应动作。",
+        subjects=("政策监管", "综合事实"),
+        min_points=1,
+        limit=12,
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -137,6 +204,7 @@ class ReportDraftService:
     ) -> ReportDraftGenerationSummary:
         task = self._get_ready_task(task_id)
         evidence = self._load_evidence(task_id)
+        report_template = get_report_template(task.report_template)
         if not evidence:
             self._mark_draft_pool(task, WorkspacePoolStatus.BLOCKED)
             AgentRunService(self.session).record(
@@ -157,7 +225,12 @@ class ReportDraftService:
 
         evidence_fingerprint = fingerprint_evidence(evidence)
         latest = self._latest_draft(task_id)
-        if latest is not None and not force and latest.draft_metadata.get("evidence_fingerprint") == evidence_fingerprint:
+        if (
+            latest is not None
+            and not force
+            and latest.draft_metadata.get("evidence_fingerprint") == evidence_fingerprint
+            and latest.draft_metadata.get("report_template") == report_template.key.value
+        ):
             AgentRunService(self.session).record(
                 task=task,
                 agent_id="LeadWriter",
@@ -190,6 +263,10 @@ class ReportDraftService:
             draft_metadata={
                 "generator_version": GENERATOR_VERSION,
                 "evidence_fingerprint": evidence_fingerprint,
+                "report_template": draft_payload["template"]["key"],
+                "template_name": draft_payload["template"]["name"],
+                "template_version": draft_payload["template"]["version"],
+                "template_description": draft_payload["template"]["description"],
                 "data_cutoff": draft_payload["data_cutoff"],
                 "generated_at": utc_now_iso(),
                 "created_by": created_by,
@@ -290,6 +367,8 @@ class ReportDraftService:
                 "path": str(markdown_path),
                 "title": draft.title,
                 "status": draft.status.value,
+                "report_template": draft.draft_metadata.get("report_template"),
+                "template_name": draft.draft_metadata.get("template_name"),
                 "evidence_ids": draft.evidence_ids,
                 "coverage": draft.coverage,
             },
@@ -373,6 +452,7 @@ class ReportDraftService:
                     "chart_artifact_ids": [str(artifact.artifact_id) for artifact in chart_artifacts],
                     "evidence_count": draft.coverage.get("total_evidence_count"),
                     "coverage_percent": draft.coverage.get("coverage_percent"),
+                    "report_template": draft.draft_metadata.get("report_template"),
                     "generator_version": GENERATOR_VERSION,
                 },
             )
@@ -425,9 +505,10 @@ def draft_generation_output_summary(
 
 
 def build_report_draft(task: ResearchTask, evidence: list[Evidence], *, version: int, max_evidence_per_section: int) -> dict:
+    report_template = get_report_template(task.report_template)
     evidence_aliases = {item.evidence_id: f"E{index}" for index, item in enumerate(evidence, start=1)}
-    sections = build_sections(task, evidence, evidence_aliases, max_evidence_per_section)
-    chart_suggestions = build_chart_suggestions(evidence)
+    sections = build_sections(task, evidence, evidence_aliases, max_evidence_per_section, report_template)
+    chart_suggestions = build_chart_suggestions(evidence, report_template)
     evidence_ids = sorted({str(evidence_id) for section in sections for evidence_id in section["evidence_ids"]})
     sections_ready_count = sum(1 for section in sections if section["status"] == "ready")
     sections_needing_evidence_count = sum(1 for section in sections if section["status"] == "needs_evidence")
@@ -446,9 +527,12 @@ def build_report_draft(task: ResearchTask, evidence: list[Evidence], *, version:
         "coverage_percent": coverage_percent,
         "missing_sections": [section["title"] for section in sections if section["status"] == "needs_evidence"],
         "data_cutoff": data_cutoff,
+        "report_template": report_template.key.value,
+        "template_name": report_template.name,
+        "template_version": report_template.version,
     }
     status = ReportDraftStatus.READY if sections_needing_evidence_count == 0 else ReportDraftStatus.NEEDS_EVIDENCE
-    title = f"{task.industry_name}行业进入研究报告初稿"
+    title = f"{task.industry_name}{report_template.title_suffix}"
     markdown = render_markdown(task, title, version, data_cutoff, sections, evidence, evidence_aliases, chart_suggestions, coverage)
     return {
         "title": title,
@@ -459,34 +543,56 @@ def build_report_draft(task: ResearchTask, evidence: list[Evidence], *, version:
         "chart_suggestions": chart_suggestions,
         "coverage": coverage,
         "data_cutoff": data_cutoff,
+        "template": report_template_payload(report_template),
     }
 
 
-def build_sections(task: ResearchTask, evidence: list[Evidence], evidence_aliases: dict[UUID, str], max_evidence_per_section: int) -> list[dict]:
+def report_template_payload(report_template: ReportTemplateDefinition) -> dict:
+    return {
+        "key": report_template.key.value,
+        "name": report_template.name,
+        "description": report_template.description,
+        "version": report_template.version,
+        "recommended_subjects": list(report_template.recommended_subjects),
+        "section_ids": [section.section_id for section in report_template.sections],
+        "chart_recipe_ids": list(report_template.chart_recipe_ids),
+    }
+
+
+def build_sections(
+    task: ResearchTask,
+    evidence: list[Evidence],
+    evidence_aliases: dict[UUID, str],
+    max_evidence_per_section: int,
+    report_template: ReportTemplateDefinition | None = None,
+) -> list[dict]:
+    report_template = report_template or get_report_template(task.report_template)
     sections: list[dict] = []
     used_in_summary = sorted(evidence, key=lambda item: item.confidence_score, reverse=True)[:max_evidence_per_section]
-    for template in SECTION_TEMPLATE:
-        if template["section_id"] == "scope_method":
+    for template in report_template.sections:
+        if template.section_id == "scope_method":
             section_evidence: list[Evidence] = []
-        elif template["section_id"] == "executive_summary":
+        elif template.section_id == "executive_summary":
             section_evidence = used_in_summary
         else:
-            subjects = set(template["subjects"])
+            subjects = set(template.subjects)
             section_evidence = [item for item in evidence if item.subject in subjects][:max_evidence_per_section]
 
-        min_evidence = int(template["min_evidence"])
+        min_evidence = int(template.min_evidence)
         status = "ready" if len(section_evidence) >= min_evidence else "needs_evidence"
-        claims = build_claims(template["section_id"], section_evidence, evidence_aliases)
-        missing_note = None if status == "ready" else f"当前证据池不足以支撑“{template['title']}”，需要补充对应来源或人工判断。"
+        claims = build_claims(template.section_id, section_evidence, evidence_aliases)
+        missing_note = None if status == "ready" else f"当前证据池不足以支撑“{template.title}”，需要补充对应来源或人工判断。"
         sections.append(
             {
-                "section_id": template["section_id"],
-                "title": template["title"],
+                "section_id": template.section_id,
+                "title": template.title,
                 "status": status,
-                "summary": build_section_summary(task, template["section_id"], section_evidence, status),
+                "summary": build_section_summary(task, template.section_id, section_evidence, status),
                 "evidence_ids": [str(item.evidence_id) for item in section_evidence],
                 "claims": claims,
                 "missing_evidence_note": missing_note,
+                "template_subjects": list(template.subjects),
+                "min_evidence": template.min_evidence,
             }
         )
     return sections
@@ -543,24 +649,55 @@ def build_section_summary(task: ResearchTask, section_id: str, evidence: list[Ev
     return f"本章节依据 {len(evidence)} 条证据覆盖{subjects}等主题，结论仍需在后续质量门禁中复核。"
 
 
-def build_chart_suggestions(evidence: list[Evidence]) -> list[dict]:
-    metric_evidence = [item for item in evidence if item.numeric_value is not None]
+def build_chart_suggestions(evidence: list[Evidence], report_template: ReportTemplateDefinition | None = None) -> list[dict]:
+    report_template = report_template or get_report_template(None)
     suggestions: list[dict] = []
-    if metric_evidence:
-        suggestions.append(chart_suggestion("metric_table", "table", "关键指标表", "整理证据池中的指标、数值、单位、地区和时间口径。", metric_evidence[:12]))
-    years = {year for item in metric_evidence for year in re.findall(r"20\d{2}", item.time_range or item.evidence_text)}
-    if len(years) >= 2 or len(metric_evidence) >= 3:
-        suggestions.append(chart_suggestion("trend_chart", "line", "趋势图草稿", "根据多期或多指标数值生成趋势图草稿，后续需复核口径一致性。", metric_evidence[:8]))
-    competition = [item for item in evidence if item.subject == "竞争格局"]
-    if competition:
-        suggestions.append(chart_suggestion("player_comparison", "bar", "玩家对比图草稿", "对竞争份额、集中度或主要玩家信息进行对比展示。", competition[:8]))
-    chain = [item for item in evidence if item.subject in {"基础设施", "政策监管", "用户需求"}]
-    if chain:
-        suggestions.append(chart_suggestion("industry_chain", "network", "产业链与约束关系图草稿", "把基础设施、监管和需求侧证据组织为产业链关系草稿。", chain[:8]))
+    for recipe_id in report_template.chart_recipe_ids:
+        recipe = CHART_RECIPES.get(recipe_id)
+        if recipe is None:
+            continue
+        recipe_evidence = select_chart_evidence(evidence, recipe)
+        if len(recipe_evidence) < recipe.min_points:
+            continue
+        if recipe.require_trend and not has_trend_signal(recipe_evidence):
+            continue
+        suggestions.append(
+            chart_suggestion(
+                recipe.chart_id,
+                recipe.chart_type,
+                recipe.title,
+                recipe.description,
+                recipe_evidence[: recipe.limit],
+                report_template=report_template,
+            )
+        )
     return suggestions
 
 
-def chart_suggestion(chart_id: str, chart_type: str, title: str, description: str, evidence: list[Evidence]) -> dict:
+def select_chart_evidence(evidence: list[Evidence], recipe: ChartRecipe) -> list[Evidence]:
+    selected = evidence
+    if recipe.subjects:
+        subjects = set(recipe.subjects)
+        selected = [item for item in selected if item.subject in subjects]
+    if recipe.numeric_only:
+        selected = [item for item in selected if item.numeric_value is not None]
+    return selected
+
+
+def has_trend_signal(evidence: list[Evidence]) -> bool:
+    years = {year for item in evidence for year in re.findall(r"20\d{2}", item.time_range or item.evidence_text)}
+    return len(years) >= 2 or len(evidence) >= 3
+
+
+def chart_suggestion(
+    chart_id: str,
+    chart_type: str,
+    title: str,
+    description: str,
+    evidence: list[Evidence],
+    *,
+    report_template: ReportTemplateDefinition | None = None,
+) -> dict:
     return {
         "chart_id": chart_id,
         "chart_type": chart_type,
@@ -572,6 +709,7 @@ def chart_suggestion(chart_id: str, chart_type: str, title: str, description: st
         "unit": first_value(evidence, "unit"),
         "region": first_value(evidence, "region"),
         "time_range": first_value(evidence, "time_range"),
+        "report_template": report_template.key.value if report_template else None,
     }
 
 
@@ -633,6 +771,7 @@ def chart_data_payload(draft: ReportDraft, suggestion: dict) -> dict:
         "unit": suggestion.get("unit"),
         "region": suggestion.get("region"),
         "time_range": suggestion.get("time_range"),
+        "report_template": suggestion.get("report_template") or draft.draft_metadata.get("report_template"),
         "data_points": suggestion.get("data_points") or [],
         "evidence_ids": suggestion.get("evidence_ids") or [],
         "generator_version": CHART_ASSET_GENERATOR_VERSION,
@@ -652,6 +791,7 @@ def chart_artifact_metadata(draft: ReportDraft, suggestion: dict, asset_metadata
         "unit": suggestion.get("unit"),
         "region": suggestion.get("region"),
         "time_range": suggestion.get("time_range"),
+        "report_template": suggestion.get("report_template") or draft.draft_metadata.get("report_template"),
         "generator_version": generator_version,
         **asset_metadata,
     }
@@ -880,10 +1020,12 @@ def render_markdown(
     chart_suggestions: list[dict],
     coverage: dict,
 ) -> str:
+    report_template = get_report_template(getattr(task, "report_template", None))
     lines = [
         f"# {title}",
         "",
         f"- 版本：v{version}",
+        f"- 报告模板：{report_template.name}（{report_template.version}）",
         f"- 研究地区：{task.region}",
         f"- 时间范围：{task.time_range}",
         f"- 目标读者：{task.target_audience}",

@@ -22,6 +22,7 @@ import {
   getSharedWorkspace
 } from "../../../../lib/api-client";
 import { buildTaskIngestionPath, buildTaskPath } from "../../../../lib/routes";
+import { reportTemplateLabel } from "../../../../lib/status";
 import type {
   CitationTraceGenerationResult,
   HumanReviewApplyResult,
@@ -63,7 +64,9 @@ export default async function ResearchTaskDraftPage({ params }: { params: Promis
         <div className="space-y-2">
           <p className="text-xs font-mono text-slate-400">任务管理 / {task.task_id} / 报告初稿</p>
           <h1 className="text-3xl font-semibold text-slate-950">报告初稿</h1>
-          <p className="max-w-2xl text-sm text-slate-500">{task.industry_name}</p>
+          <p className="max-w-2xl text-sm text-slate-500">
+            {task.industry_name} / {reportTemplateLabel(task.report_template)}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link

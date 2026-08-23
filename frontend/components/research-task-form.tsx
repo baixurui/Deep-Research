@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 
 import { createResearchTask, generateResearchPlan, isGeneratedResearchPlan, translateApiErrorMessage } from "../lib/api-client";
+import { isReportTemplateKey, reportTemplateOptions } from "../lib/status";
+import type { ReportTemplateKey } from "../lib/types";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
@@ -49,6 +51,7 @@ export function ResearchTaskForm() {
   const [submitState, setSubmitState] = useState<SubmitState>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [createdTaskPath, setCreatedTaskPath] = useState<string | null>(null);
+  const [selectedTemplate, setSelectedTemplate] = useState<ReportTemplateKey>("industry_entry");
   const isSubmitting = submitState !== "idle";
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -67,6 +70,7 @@ export function ResearchTaskForm() {
         research_goal: getRequiredFormValue(formData, "research_goal"),
         target_audience: getRequiredFormValue(formData, "target_audience"),
         exclusion_scope: getRequiredFormValue(formData, "exclusion_scope"),
+        report_template: getReportTemplateValue(formData),
         created_by: "local-user"
       });
 
@@ -93,6 +97,46 @@ export function ResearchTaskForm() {
     <section className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
       <form className="overflow-hidden rounded-xl border border-slate-200 bg-white" onSubmit={handleSubmit}>
         <div className="space-y-5 px-6 py-6">
+          <fieldset className="space-y-3">
+            <legend className="text-sm font-medium text-slate-700">报告模板</legend>
+            <div className="grid gap-3 md:grid-cols-3">
+              {reportTemplateOptions.map((template) => {
+                const isSelected = selectedTemplate === template.key;
+                return (
+                  <label
+                    key={template.key}
+                    className={`block min-h-[154px] cursor-pointer rounded-lg border px-4 py-4 transition-colors ${
+                      isSelected ? "border-indigo-300 bg-indigo-50" : "border-slate-200 bg-white hover:border-slate-300"
+                    } ${isSubmitting ? "cursor-not-allowed opacity-70" : ""}`}
+                  >
+                    <input
+                      className="sr-only"
+                      type="radio"
+                      name="report_template"
+                      value={template.key}
+                      checked={isSelected}
+                      disabled={isSubmitting}
+                      onChange={() => setSelectedTemplate(template.key)}
+                    />
+                    <span className="text-sm font-semibold text-slate-900">{template.label}</span>
+                    <span className="mt-2 block text-xs leading-5 text-slate-500">{template.description}</span>
+                    <span className="mt-3 flex flex-wrap gap-1.5">
+                      {template.subjects.map((subject) => (
+                        <span
+                          key={subject}
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                            isSelected ? "bg-white text-indigo-700" : "bg-slate-100 text-slate-500"
+                          }`}
+                        >
+                          {subject}
+                        </span>
+                      ))}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
           {fields.map((field) => (
             <label key={field.name} className="block space-y-2">
               <span className="text-sm font-medium text-slate-700">{field.label}</span>
@@ -165,4 +209,9 @@ function getRequiredFormValue(formData: FormData, name: FieldName): string {
   }
 
   return trimmedValue;
+}
+
+function getReportTemplateValue(formData: FormData): ReportTemplateKey {
+  const value = formData.get("report_template");
+  return isReportTemplateKey(value) ? value : "industry_entry";
 }

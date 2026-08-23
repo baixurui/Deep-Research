@@ -46,6 +46,32 @@ def test_create_research_task_returns_task_and_workspace(session):
     assert UUID(body["task_id"])
     assert UUID(body["workspace_id"])
     assert body["status"] == "planning"
+    assert body["report_template"] == "industry_entry"
+
+    app.dependency_overrides.clear()
+
+
+def test_create_research_task_accepts_report_template(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+
+    payload = {
+        "industry_name": "智能手机",
+        "region": "中国",
+        "time_range": "2024-2025",
+        "research_goal": "扫描主要竞品与定位差异",
+        "target_audience": "产品团队",
+        "exclusion_scope": "不包含海外渠道",
+        "report_template": "competitive_scan",
+        "created_by": "user-1",
+    }
+
+    response = client.post("/api/v1/research-tasks", json=payload)
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["report_template"] == "competitive_scan"
+    task = session.get(ResearchTask, UUID(body["task_id"]))
+    assert task.report_template.value == "competitive_scan"
 
     app.dependency_overrides.clear()
 
@@ -73,6 +99,7 @@ def test_get_research_task_returns_workspace_and_base_fields(session):
     assert UUID(body["workspace_id"])
     assert body["industry_name"] == payload["industry_name"]
     assert body["status"] == "planning"
+    assert body["report_template"] == "industry_entry"
 
     app.dependency_overrides.clear()
 
@@ -101,6 +128,7 @@ def test_list_research_tasks_returns_recent_tasks(session):
     assert body[0]["industry_name"] == payload["industry_name"]
     assert body[0]["region"] == payload["region"]
     assert body[0]["time_range"] == payload["time_range"]
+    assert body[0]["report_template"] == "industry_entry"
     assert body[0]["status"] == "planning"
     assert body[0]["workflow_summary"]["stage"] == "planning"
     assert body[0]["workflow_summary"]["stage_label"] == "研究计划生成"

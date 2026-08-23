@@ -32,6 +32,7 @@ def test_research_task_defaults_to_created() -> None:
     )
 
     assert task.status.value == "created"
+    assert task.report_template.value == "industry_entry"
 
 
 def test_research_task_can_have_one_shared_workspace() -> None:

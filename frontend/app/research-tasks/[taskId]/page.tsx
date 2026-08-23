@@ -6,7 +6,7 @@ import { SharedWorkspaceSummary } from "../../../components/shared-workspace-sum
 import { TaskStatusCard } from "../../../components/task-status-card";
 import { ApiError, getAgentRunsForTask, getLatestPlanForTask, getResearchTask, getSharedWorkspace } from "../../../lib/api-client";
 import { buildTaskDraftPath, buildTaskIngestionPath } from "../../../lib/routes";
-import { isPlanWaitingConfirmation, taskStatusLabel } from "../../../lib/status";
+import { isPlanWaitingConfirmation, reportTemplateDescription, reportTemplateLabel, taskStatusLabel } from "../../../lib/status";
 import type { AgentRun, ResearchPlan, SharedWorkspace } from "../../../lib/types";
 
 export default async function ResearchTaskDetailPage({ params }: { params: Promise<{ taskId: string }> }) {
@@ -73,6 +73,7 @@ export default async function ResearchTaskDetailPage({ params }: { params: Promi
               <Info label="任务 ID" value={task.task_id} mono />
               <Info label="工作区 ID" value={task.workspace_id ?? "未初始化"} mono />
               <Info label="行业名称" value={task.industry_name} />
+              <Info label="报告模板" value={reportTemplateLabel(task.report_template)} helper={reportTemplateDescription(task.report_template)} />
               <Info label="地区" value={task.region} />
               <Info label="时间范围" value={task.time_range} />
               <Info label="当前状态" value={taskStatusLabel(task.status)} />
@@ -133,11 +134,12 @@ async function loadAgentRuns(taskId: string): Promise<AgentRun[]> {
   }
 }
 
-function Info({ label, value, mono, block }: { label: string; value: string; mono?: boolean; block?: boolean }) {
+function Info({ label, value, helper, mono, block }: { label: string; value: string; helper?: string; mono?: boolean; block?: boolean }) {
   return (
     <div className={block ? "sm:col-span-3" : ""}>
       <p className="text-xs text-slate-400">{label}</p>
       <p className={`mt-1 text-sm leading-6 text-slate-800 ${mono ? "font-mono" : ""}`}>{value}</p>
+      {helper && <p className="mt-1 text-xs leading-5 text-slate-500">{helper}</p>}
     </div>
   );
 }

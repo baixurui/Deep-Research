@@ -9,7 +9,7 @@ import { useMemo, useState } from "react";
 
 import { buildDraftChartSvgUrl, generateReportDraft, translateApiErrorMessage } from "../lib/api-client";
 import { buildTaskDraftPath } from "../lib/routes";
-import { reportDraftStatusBadgeClass, reportDraftStatusLabel } from "../lib/status";
+import { isReportTemplateKey, reportDraftStatusBadgeClass, reportDraftStatusLabel, reportTemplateLabel } from "../lib/status";
 import type { DraftChartSuggestion, DraftSection, ResearchReportDraft } from "../lib/types";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -145,7 +145,9 @@ function CompactDraftView({ draft, taskId }: { draft: ResearchReportDraft; taskI
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">{draft.title}</h2>
-          <p className="mt-1 text-xs text-slate-500">v{draft.version} / 引用覆盖率 {readCoverageNumber(draft, "coverage_percent")}%</p>
+          <p className="mt-1 text-xs text-slate-500">
+            v{draft.version} / {draftTemplateLabel(draft)} / 引用覆盖率 {readCoverageNumber(draft, "coverage_percent")}%
+          </p>
         </div>
         <Button asChild variant="outline" size="sm">
           <Link href={buildTaskDraftPath(taskId)}>打开报告页</Link>
@@ -167,6 +169,9 @@ function FullDraftView({ draft }: { draft: ResearchReportDraft }) {
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           <div className="border-b border-slate-100 px-5 py-4">
             <h2 className="text-sm font-semibold text-slate-900">章节结构</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              {draftTemplateLabel(draft)} / {draft.sections.length} 个章节 / {draft.chart_suggestions.length} 个图表草稿
+            </p>
           </div>
           <div className="grid gap-3 px-5 py-5 md:grid-cols-2">
             {draft.sections.map((section) => (
@@ -339,6 +344,15 @@ function summarizeDraft(draft: ResearchReportDraft | null, evidenceCount: number
 function readCoverageNumber(draft: ResearchReportDraft, key: string): number {
   const value = draft.coverage[key];
   return typeof value === "number" ? value : 0;
+}
+
+function draftTemplateLabel(draft: ResearchReportDraft): string {
+  const name = draft.metadata.template_name;
+  if (typeof name === "string" && name.trim()) {
+    return name;
+  }
+  const key = draft.metadata.report_template;
+  return isReportTemplateKey(key) ? reportTemplateLabel(key) : "默认模板";
 }
 
 function shortChecksum(value: string): string {

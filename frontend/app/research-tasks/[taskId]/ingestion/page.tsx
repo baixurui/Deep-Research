@@ -20,7 +20,7 @@ import {
   getSourcesForTask
 } from "../../../../lib/api-client";
 import { buildPlanConfirmationPath, buildTaskPath } from "../../../../lib/routes";
-import { planStatusBadgeClass, planStatusLabel, workspacePoolStatusLabel } from "../../../../lib/status";
+import { planStatusBadgeClass, planStatusLabel, reportTemplateLabel, workspacePoolStatusLabel } from "../../../../lib/status";
 import type {
   ResearchEvidence,
   ResearchPlan,
@@ -57,7 +57,9 @@ export default async function ResearchTaskIngestionPage({ params }: { params: Pr
         <div className="space-y-2">
           <p className="text-xs font-mono text-slate-400">任务管理 / {task.task_id} / 资料接入</p>
           <h1 className="text-3xl font-semibold text-slate-950">资料接入准备</h1>
-          <p className="max-w-2xl text-sm text-slate-500">{task.industry_name}</p>
+          <p className="max-w-2xl text-sm text-slate-500">
+            {task.industry_name} / {reportTemplateLabel(task.report_template)}
+          </p>
         </div>
         <Link
           href={buildTaskPath(task.task_id)}
@@ -103,6 +105,7 @@ export default async function ResearchTaskIngestionPage({ params }: { params: Pr
               <Info label="任务 ID" value={task.task_id} mono />
               <Info label="工作区 ID" value={task.workspace_id ?? "未初始化"} mono />
               <Info label="行业名称" value={task.industry_name} />
+              <Info label="报告模板" value={reportTemplateLabel(task.report_template)} />
               <Info label="研究地区" value={task.region} />
               <Info label="时间范围" value={task.time_range} />
               <Info label="来源池状态" value={workspace?.source_pool_status ?? "empty"} />

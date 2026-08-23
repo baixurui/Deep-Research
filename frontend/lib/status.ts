@@ -11,6 +11,7 @@ import type {
   PlanStatus,
   QualityReviewStatus,
   ReportDraftStatus,
+  ReportTemplateKey,
   SourceDiscoveryCandidateStatus,
   SourceDiscoveryRunStatus,
   SourceStatus,
@@ -20,6 +21,40 @@ import type {
   WorkspaceInitStatus,
   WorkspacePoolStatus
 } from "./types";
+
+export const reportTemplateOptions: Array<{
+  key: ReportTemplateKey;
+  label: string;
+  description: string;
+  subjects: string[];
+}> = [
+  {
+    key: "industry_entry",
+    label: "行业进入研究",
+    description: "评估市场空间、竞争格局、政策约束、产业链基础和进入机会。",
+    subjects: ["市场", "竞争", "政策", "机会"]
+  },
+  {
+    key: "competitive_scan",
+    label: "竞品扫描",
+    description: "聚焦玩家分层、定位差异、能力对比、渠道生态和竞争风险。",
+    subjects: ["玩家", "定位", "能力", "风险"]
+  },
+  {
+    key: "policy_impact",
+    label: "政策影响分析",
+    description: "拆解政策基线、合规边界、市场节奏、竞争门槛和响应策略。",
+    subjects: ["政策", "合规", "影响", "响应"]
+  }
+];
+
+const reportTemplateLabels: Record<ReportTemplateKey, string> = Object.fromEntries(
+  reportTemplateOptions.map((template) => [template.key, template.label])
+) as Record<ReportTemplateKey, string>;
+
+const reportTemplateDescriptions: Record<ReportTemplateKey, string> = Object.fromEntries(
+  reportTemplateOptions.map((template) => [template.key, template.description])
+) as Record<ReportTemplateKey, string>;
 
 const taskStatusLabels: Record<TaskStatus, string> = {
   created: "已创建",
@@ -271,6 +306,18 @@ const exportFormatLabels: Record<ExportFormat, string> = {
   pdf_zip: "PDF 发布包",
   pptx_zip: "PPTX 汇报包"
 };
+
+export function reportTemplateLabel(template: ReportTemplateKey): string {
+  return reportTemplateLabels[template];
+}
+
+export function reportTemplateDescription(template: ReportTemplateKey): string {
+  return reportTemplateDescriptions[template];
+}
+
+export function isReportTemplateKey(value: unknown): value is ReportTemplateKey {
+  return value === "industry_entry" || value === "competitive_scan" || value === "policy_impact";
+}
 
 export function taskStatusLabel(status: TaskStatus): string {
   return taskStatusLabels[status];

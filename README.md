@@ -1,10 +1,11 @@
 # 行业信息助手
 
-本项目是行业信息助手 V1 的前后端骨架，已覆盖研究任务创建、Shared Workspace 初始化、研究计划生成、用户确认、F3 资料接入、F4 证据池、F5 报告初稿生成、F6 引用溯源、F7 质量门禁、F8 人审修订、F9 版本导出、F10 博查资料发现、F11 资料质量增强、F12 资料发现导入护栏、F13 DOCX 发布级导出、F14 Agent 运行轨迹、F15 PDF/PPTX 发布级导出、F16 图表资产落地与 F17 首页任务工作台的本地联调路径。
+本项目是行业信息助手的前后端骨架，已覆盖 V1 研究任务创建、Shared Workspace 初始化、研究计划生成、用户确认、F3 资料接入、F4 证据池、F5 报告初稿生成、F6 引用溯源、F7 质量门禁、F8 人审修订、F9 版本导出、F10 博查资料发现、F11 资料质量增强、F12 资料发现导入护栏、F13 DOCX 发布级导出、F14 Agent 运行轨迹、F15 PDF/PPTX 发布级导出、F16 图表资产落地、F17 首页任务工作台，以及 V2-01 报告模板体系的本地联调路径。
 
 ## 当前边界
 
 - V1.0 已进入发布收口阶段，收口记录见 `specs/001-industry-assistant-first-phase/V1.0发布收口记录.md`。
+- V2-01 报告模板体系已支持 `行业进入研究`、`竞品扫描`、`政策影响分析` 三类模板，任务创建、报告生成、图表建议、草稿元数据和前端展示均会携带模板信息。
 - 当前 `ChiefArchitect` 已从固定占位向百炼真实 LLM 接入推进，六个 Agent 统一走百炼兼容 API。
 - 当前 `TaskRunner` 已有同步边界，默认使用 `TASK_RUNNER=sync`；Celery + Redis 生产队列仍为后续增强。
 - F3 资料接入已支持指定 URL、白名单 URL、批量 URL、授权文件上传、来源合规拦截、来源去重、原始快照、规范化文档和失败来源清单。
@@ -20,7 +21,7 @@
 
 ## 下一阶段
 
-V1.0 收口合并并打标签后进入 V2。V2 的建议首个增量是 `V2-01 报告模板体系`，先把 V1 的行业进入研究沉淀为默认模板，再扩展竞品扫描、政策影响分析和更多图表版式。
+V2 已从 `V2-01 报告模板体系` 开始推进。下一步可以在模板体系基础上增强模板专属资料发现 query、交互式图谱和更多图表版式。
 
 ## 环境要求
 
@@ -71,6 +72,7 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 报告初稿相关接口：
 
+- `GET /api/v1/report-templates`
 - `GET /api/v1/research-tasks/{task_id}/drafts`
 - `GET /api/v1/research-tasks/{task_id}/drafts/latest`
 - `GET /api/v1/research-tasks/{task_id}/drafts/{draft_id}`

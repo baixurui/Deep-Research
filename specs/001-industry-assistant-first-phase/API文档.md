@@ -2,7 +2,7 @@
 
 ## 1. 设计原则
 
-本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订、`F9` 版本导出、`F10` 博查资料发现、`F11` 资料质量增强、`F12` 资料发现导入护栏、`F13` DOCX 发布级导出、`F14` Agent 运行轨迹、`F15` PDF/PPTX 发布级导出、`F16` 图表资产落地和 `F17` 首页任务工作台增量。
+本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订、`F9` 版本导出、`F10` 博查资料发现、`F11` 资料质量增强、`F12` 资料发现导入护栏、`F13` DOCX 发布级导出、`F14` Agent 运行轨迹、`F15` PDF/PPTX 发布级导出、`F16` 图表资产落地、`F17` 首页任务工作台和 `V2-01` 报告模板体系增量。
 
 API 设计遵循以下原则：
 
@@ -32,6 +32,7 @@ API 设计遵循以下原则：
 | `research_goal` | string | 是 | 研究目的 |
 | `target_audience` | string | 是 | 目标读者 |
 | `exclusion_scope` | string | 是 | 排除范围 |
+| `report_template` | string | 否 | 报告模板，支持 `industry_entry`、`competitive_scan`、`policy_impact`，默认 `industry_entry` |
 
 ### 请求示例
 
@@ -42,7 +43,8 @@ API 设计遵循以下原则：
   "time_range": "2021-2026",
   "research_goal": "判断行业进入机会与主要风险",
   "target_audience": "内部研究员和报告负责人",
-  "exclusion_scope": "不生成投资建议，不采集非授权研报全文"
+  "exclusion_scope": "不生成投资建议，不采集非授权研报全文",
+  "report_template": "industry_entry"
 }
 ```
 
@@ -52,6 +54,7 @@ API 设计遵循以下原则：
 {
   "task_id": "task_001",
   "workspace_id": "workspace_001",
+  "report_template": "industry_entry",
   "status": "planning",
   "message": "research task created"
 }
@@ -62,6 +65,7 @@ API 设计遵循以下原则：
 - 缺少必填字段时返回失败。
 - 创建任务成功后必须初始化 `Shared Workspace`。
 - 创建成功后任务状态进入 `planning`。
+- 未传 `report_template` 时使用 `industry_entry`，传入非法模板值时返回校验失败。
 
 ---
 
@@ -78,6 +82,7 @@ API 设计遵循以下原则：
 {
   "task_id": "task_001",
   "industry_name": "中国新能源汽车行业",
+  "report_template": "industry_entry",
   "status": "waiting_confirmation",
   "workspace_id": "workspace_001"
 }
@@ -108,6 +113,7 @@ API 设计遵循以下原则：
 | `industry_name` | string | 行业名称 |
 | `region` | string | 研究地区 |
 | `time_range` | string | 研究时间范围 |
+| `report_template` | string | 报告模板 |
 | `status` | string | 任务状态 |
 | `created_at` | datetime/null | 创建时间 |
 | `updated_at` | datetime/null | 更新时间 |
@@ -141,6 +147,36 @@ API 设计遵循以下原则：
 - 列表摘要只读取既有任务、工作区、计划、来源、证据、草稿、引用、质量门禁、导出和 AgentRun 记录，不创建业务产物。
 - 下一步动作按主链路计算：计划确认 → 资料接入 → 证据抽取 → 报告初稿 → 质量门禁/人审 → 版本导出 → 交付包查看。
 - 工作区未就绪、任务终止或计划未确认时，摘要必须明确给出阻断状态。
+
+---
+
+## 3B. 查询报告模板目录
+
+### 基本信息
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/report-templates`
+
+返回创建任务页和后端报告生成共用的模板目录。
+
+### 响应字段
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `key` | string | 模板 key：`industry_entry`、`competitive_scan` 或 `policy_impact` |
+| `name` | string | 中文模板名称 |
+| `description` | string | 模板用途说明 |
+| `title_suffix` | string | 报告标题后缀 |
+| `version` | string | 模板版本 |
+| `recommended_subjects` | array | 推荐证据主题 |
+| `sections` | array | 章节模板，包含 `section_id`、`title`、`subjects`、`min_evidence` |
+| `chart_recipe_ids` | array | 图表建议 recipe |
+
+### 规则
+
+- 前端可使用该接口渲染模板目录或校验本地模板文案。
+- 报告生成以任务上的 `report_template` 为准。
+- 历史任务无模板字段时经迁移默认使用 `industry_entry`。
 
 ---
 
@@ -537,15 +573,16 @@ API 设计遵循以下原则：
 | `evidence_ids` | array | 本版本实际使用的证据 ID |
 | `chart_suggestions` | array | 基础图表草稿建议、数据点、SVG/JSON 资产路径、checksum 和预览 URL |
 | `coverage` | object | 章节、结论和证据覆盖统计 |
-| `metadata` | object | 生成器版本、证据 fingerprint、数据截止时间和 Markdown 文件路径 |
+| `metadata` | object | 生成器版本、证据 fingerprint、报告模板、模板版本、数据截止时间和 Markdown 文件路径 |
 
 ### 报告初稿规则
 
 - 生成前要求任务存在且 Shared Workspace 已就绪。
 - 生成前要求证据池非空；无证据时返回 `409`，并将草稿池状态标记为 `blocked`。
 - 当前实现使用规则生成器，保证本地验收结果稳定。
-- 章节模板固定为 9 个章节：摘要与关键结论、研究范围与方法、市场规模与增长趋势、竞争格局与主要玩家、政策监管与合规边界、产业链与基础设施、用户需求与商业模式、风险与不确定性、进入机会与后续补证清单。
-- `force=false` 时，如果证据 fingerprint 未变化，复用最新初稿；`force=true` 时创建新版本。
+- 章节模板由任务的 `report_template` 决定；`industry_entry` 保持 V1 的 9 章行业进入结构，`competitive_scan` 和 `policy_impact` 使用各自的章节结构与最低证据要求。
+- 图表草稿建议由模板 `chart_recipe_ids` 决定，包含关键指标表、趋势图、玩家对比、产业链关系、竞品评分卡、定位关系图、政策事件矩阵、政策影响路径图和合规缺口清单等 recipe。
+- `force=false` 时，如果证据 fingerprint 和模板 key 都未变化，复用最新初稿；`force=true` 时创建新版本。
 - 生成成功后写入 `report_draft_markdown` artifact，由 `LeadWriter` 负责。
 - 生成图表草稿建议后写入 `chart_draft` artifact，由 `CodeWizard` 负责；每个图表同时生成 SVG 资产和 JSON 数据快照。
 - 生成成功后将 `draft_pool_status` 更新为 `active`；有图表建议时将 `chart_pool_status` 更新为 `active`，否则更新为 `blocked`。

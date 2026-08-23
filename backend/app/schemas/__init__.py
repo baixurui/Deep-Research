@@ -16,6 +16,7 @@ from app.schemas.report_draft import (
     ReportDraftGenerationResult,
     ReportDraftRead,
 )
+from app.schemas.report_template import ReportTemplateRead, ReportTemplateSectionRead
 from app.schemas.research_task import ResearchTaskCreate, ResearchTaskListItem, ResearchTaskRead
 from app.schemas.shared_workspace import SharedWorkspaceRead
 from app.schemas.source import (
@@ -41,6 +42,8 @@ __all__ = [
     "ReportDraftGenerateRequest",
     "ReportDraftGenerationResult",
     "ReportDraftRead",
+    "ReportTemplateRead",
+    "ReportTemplateSectionRead",
     "ResearchTaskCreate",
     "ResearchTaskListItem",
     "ResearchTaskRead",
