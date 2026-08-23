@@ -5,8 +5,10 @@ import zipfile
 from io import BytesIO
 from pathlib import Path
 from uuid import UUID
+from xml.etree import ElementTree
 
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 from sqlalchemy import select
 
 from app.api.v1.dependencies import get_db
@@ -192,6 +194,96 @@ def test_report_export_can_create_docx_release_package(session):
             document_xml = docx.read("word/document.xml").decode("utf-8")
             assert draft.title in document_xml
             assert "# " not in document_xml
+    finally:
+        if export_path and export_path.exists():
+            export_path.unlink()
+        app.dependency_overrides.clear()
+
+
+def test_report_export_can_create_pdf_release_package(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    export_path: Path | None = None
+    try:
+        task, draft = create_passing_task_workspace_and_draft(session)
+        client.post(f"/api/v1/research-tasks/{task.task_id}/drafts/{draft.draft_id}/quality-reviews/run", json={})
+
+        response = client.post(
+            f"/api/v1/research-tasks/{task.task_id}/drafts/{draft.draft_id}/exports",
+            json={"export_format": "pdf_zip", "created_by": "exporter-1"},
+        )
+
+        assert response.status_code == 201
+        export = response.json()["export"]
+        export_path = Path(export["package_path"])
+        assert export["export_format"] == "pdf_zip"
+        assert export["manifest"]["options"]["export_format"] == "pdf_zip"
+        assert export["manifest"]["deliverables"][0]["path"] == "report.pdf"
+        pdf_artifact = next(item for item in export["included_artifacts"] if item["path"] == "report.pdf")
+        assert pdf_artifact["kind"] == "report_pdf"
+        assert pdf_artifact["size_bytes"] > 0
+        assert export_path.exists()
+
+        with zipfile.ZipFile(export_path) as package:
+            package_names = set(package.namelist())
+            assert {"report.pdf", "report.md", "manifest.json", "citations.json", "quality-review.json"}.issubset(package_names)
+            pdf_bytes = package.read("report.pdf")
+
+        assert pdf_bytes.startswith(b"%PDF-")
+        assert pdf_bytes.rstrip().endswith(b"%%EOF")
+        assert len(PdfReader(BytesIO(pdf_bytes)).pages) >= 1
+    finally:
+        if export_path and export_path.exists():
+            export_path.unlink()
+        app.dependency_overrides.clear()
+
+
+def test_report_export_can_create_pptx_release_package(session):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    export_path: Path | None = None
+    try:
+        task, draft = create_passing_task_workspace_and_draft(session)
+        client.post(f"/api/v1/research-tasks/{task.task_id}/drafts/{draft.draft_id}/quality-reviews/run", json={})
+
+        response = client.post(
+            f"/api/v1/research-tasks/{task.task_id}/drafts/{draft.draft_id}/exports",
+            json={"export_format": "pptx_zip", "created_by": "exporter-1"},
+        )
+
+        assert response.status_code == 201
+        export = response.json()["export"]
+        export_path = Path(export["package_path"])
+        assert export["export_format"] == "pptx_zip"
+        assert export["manifest"]["options"]["export_format"] == "pptx_zip"
+        assert export["manifest"]["deliverables"][0]["path"] == "report.pptx"
+        pptx_artifact = next(item for item in export["included_artifacts"] if item["path"] == "report.pptx")
+        assert pptx_artifact["kind"] == "report_pptx"
+        assert pptx_artifact["size_bytes"] > 0
+        assert export_path.exists()
+
+        with zipfile.ZipFile(export_path) as package:
+            package_names = set(package.namelist())
+            assert {"report.pptx", "report.md", "manifest.json", "citations.json", "quality-review.json"}.issubset(package_names)
+            pptx_bytes = package.read("report.pptx")
+
+        with zipfile.ZipFile(BytesIO(pptx_bytes)) as pptx:
+            pptx_names = set(pptx.namelist())
+            assert {
+                "[Content_Types].xml",
+                "_rels/.rels",
+                "docProps/core.xml",
+                "docProps/app.xml",
+                "ppt/presentation.xml",
+                "ppt/_rels/presentation.xml.rels",
+                "ppt/slides/slide1.xml",
+                "ppt/slides/_rels/slide1.xml.rels",
+                "ppt/slideMasters/slideMaster1.xml",
+                "ppt/slideLayouts/slideLayout1.xml",
+                "ppt/theme/theme1.xml",
+            }.issubset(pptx_names)
+            ElementTree.fromstring(pptx.read("[Content_Types].xml").decode("utf-8"))
+            slide_xml = pptx.read("ppt/slides/slide1.xml").decode("utf-8")
+            ElementTree.fromstring(slide_xml)
+            assert draft.title in slide_xml
     finally:
         if export_path and export_path.exists():
             export_path.unlink()

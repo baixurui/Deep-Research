@@ -163,6 +163,8 @@ class HumanReviewRevisionMode(StrEnum):
 class ExportFormat(StrEnum):
     MARKDOWN_ZIP = "markdown_zip"
     DOCX_ZIP = "docx_zip"
+    PDF_ZIP = "pdf_zip"
+    PPTX_ZIP = "pptx_zip"
 
 
 class ExportStatus(StrEnum):

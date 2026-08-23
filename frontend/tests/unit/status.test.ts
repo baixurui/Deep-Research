@@ -110,5 +110,7 @@ describe("taskStatusLabel", () => {
     expect(exportStatusBadgeClass("ready")).toContain("emerald");
     expect(exportFormatLabel("markdown_zip")).toBe("Markdown ZIP");
     expect(exportFormatLabel("docx_zip")).toBe("DOCX 发布包");
+    expect(exportFormatLabel("pdf_zip")).toBe("PDF 发布包");
+    expect(exportFormatLabel("pptx_zip")).toBe("PPTX 汇报包");
   });
 });

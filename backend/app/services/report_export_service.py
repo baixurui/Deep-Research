@@ -30,8 +30,20 @@ from app.services.citation_trace_service import evidence_snapshot, source_snapsh
 from app.services.source_ingestion_service import resolve_storage_root
 
 EXPORT_GENERATOR_VERSION = "traceable_version_export_v2"
-SUPPORTED_EXPORT_FORMATS = {ExportFormat.MARKDOWN_ZIP, ExportFormat.DOCX_ZIP}
+SUPPORTED_EXPORT_FORMATS = {ExportFormat.MARKDOWN_ZIP, ExportFormat.DOCX_ZIP, ExportFormat.PDF_ZIP, ExportFormat.PPTX_ZIP}
 ExportFileContent = str | bytes
+PDF_PAGE_WIDTH = 595
+PDF_PAGE_HEIGHT = 842
+PDF_MARGIN_X = 50
+PDF_START_Y = 790
+PDF_LINE_HEIGHT = 14
+PDF_LINES_PER_PAGE = 52
+PDF_LINE_CHAR_LIMIT = 42
+PPTX_SLIDE_WIDTH = 12192000
+PPTX_SLIDE_HEIGHT = 6858000
+PPTX_MAX_SECTION_SLIDES = 8
+PPTX_MAX_BULLETS_PER_SLIDE = 5
+PPTX_BULLET_CHAR_LIMIT = 96
 
 
 @dataclass(frozen=True)
@@ -51,6 +63,13 @@ class ReportExportSummary:
     draft_id: UUID
     created: bool
     export: ExportRecord
+
+
+@dataclass(frozen=True)
+class PresentationSlide:
+    title: str
+    bullets: list[str]
+    subtitle: str | None = None
 
 
 class ReportExportError(RuntimeError):
@@ -309,6 +328,10 @@ class ReportExportService:
         filename = f"report-v{draft_version}-{export_id}.zip"
         if export_format == ExportFormat.DOCX_ZIP:
             filename = f"report-v{draft_version}-docx-{export_id}.zip"
+        elif export_format == ExportFormat.PDF_ZIP:
+            filename = f"report-v{draft_version}-pdf-{export_id}.zip"
+        elif export_format == ExportFormat.PPTX_ZIP:
+            filename = f"report-v{draft_version}-pptx-{export_id}.zip"
         return resolve_storage_root() / "exports" / str(task_id) / filename
 
     def _write_export_artifact(self, task: ResearchTask, draft: ReportDraft, export: ExportRecord) -> WorkspaceArtifact:
@@ -446,6 +469,10 @@ def build_zip_files(
     }
     if options.export_format == ExportFormat.DOCX_ZIP:
         files["report.docx"] = build_docx_report(task=task, draft=draft, created_at=manifest["created_at"])
+    elif options.export_format == ExportFormat.PDF_ZIP:
+        files["report.pdf"] = build_pdf_report(task=task, draft=draft, created_at=manifest["created_at"])
+    elif options.export_format == ExportFormat.PPTX_ZIP:
+        files["report.pptx"] = build_pptx_report(task=task, draft=draft, created_at=manifest["created_at"])
     if traces:
         files["citations.json"] = json_dump([citation_snapshot(trace) for trace in traces])
     if quality_review is not None:
@@ -477,6 +504,8 @@ def artifact_kind_for_file(name: str) -> str:
     return {
         "report.md": "report_markdown",
         "report.docx": "report_docx",
+        "report.pdf": "report_pdf",
+        "report.pptx": "report_pptx",
         "manifest.json": "export_manifest",
         "draft.json": "draft_snapshot",
         "task.json": "task_snapshot",
@@ -493,6 +522,16 @@ def deliverables_for_export_format(export_format: ExportFormat) -> list[dict]:
         return [
             {"path": "report.docx", "kind": "report_docx", "description": "可直接打开的 DOCX 发布稿。"},
             {"path": "report.md", "kind": "report_markdown", "description": "与 DOCX 同源的 Markdown 正文。"},
+        ]
+    if export_format == ExportFormat.PDF_ZIP:
+        return [
+            {"path": "report.pdf", "kind": "report_pdf", "description": "可直接阅读和转发的 PDF 发布稿。"},
+            {"path": "report.md", "kind": "report_markdown", "description": "与 PDF 同源的 Markdown 正文。"},
+        ]
+    if export_format == ExportFormat.PPTX_ZIP:
+        return [
+            {"path": "report.pptx", "kind": "report_pptx", "description": "可直接打开和编辑的 PPTX 汇报稿。"},
+            {"path": "report.md", "kind": "report_markdown", "description": "与 PPTX 同源的 Markdown 正文。"},
         ]
     return [{"path": "report.md", "kind": "report_markdown", "description": "Markdown 报告正文。"}]
 
@@ -512,6 +551,610 @@ def build_docx_report(*, task: ResearchTask, draft: ReportDraft, created_at: str
         for name, content in files.items():
             archive.writestr(name, content)
     return buffer.getvalue()
+
+
+def build_pdf_report(*, task: ResearchTask, draft: ReportDraft, created_at: str) -> bytes:
+    lines = export_text_lines(task=task, draft=draft, created_at=created_at)
+    wrapped_lines = [line for item in lines for line in wrap_export_line(item, PDF_LINE_CHAR_LIMIT)]
+    pages = chunk_lines(wrapped_lines, PDF_LINES_PER_PAGE)
+    if not pages:
+        pages = [[""]]
+
+    objects: dict[int, bytes] = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        3: (
+            b"<< /Type /FontDescriptor /FontName /STSong-Light /Flags 4 "
+            b"/FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 880 /Descent -120 "
+            b"/CapHeight 700 /StemV 80 >>"
+        ),
+        4: (
+            b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light "
+            b"/CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> "
+            b"/FontDescriptor 3 0 R >>"
+        ),
+        5: b"<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [4 0 R] >>",
+    }
+    page_object_ids: list[int] = []
+    next_object_id = 6
+    for page_lines in pages:
+        page_object_id = next_object_id
+        content_object_id = next_object_id + 1
+        next_object_id += 2
+        page_object_ids.append(page_object_id)
+        content = pdf_page_content(page_lines)
+        objects[page_object_id] = (
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PDF_PAGE_WIDTH} {PDF_PAGE_HEIGHT}] "
+            f"/Resources << /Font << /F1 5 0 R >> >> /Contents {content_object_id} 0 R >>"
+        ).encode("ascii")
+        objects[content_object_id] = b"<< /Length " + str(len(content)).encode("ascii") + b" >>\nstream\n" + content + b"\nendstream"
+
+    kids = " ".join(f"{page_id} 0 R" for page_id in page_object_ids)
+    objects[2] = f"<< /Type /Pages /Kids [{kids}] /Count {len(page_object_ids)} >>".encode("ascii")
+    return write_pdf_objects(objects)
+
+
+def build_pptx_report(*, task: ResearchTask, draft: ReportDraft, created_at: str) -> bytes:
+    slides = build_presentation_slides(task=task, draft=draft)
+    files = {
+        "[Content_Types].xml": pptx_content_types_xml(len(slides)),
+        "_rels/.rels": pptx_package_relationships_xml(),
+        "docProps/core.xml": pptx_core_properties_xml(task=task, draft=draft, created_at=created_at),
+        "docProps/app.xml": pptx_app_properties_xml(len(slides)),
+        "ppt/presentation.xml": pptx_presentation_xml(len(slides)),
+        "ppt/_rels/presentation.xml.rels": pptx_presentation_relationships_xml(len(slides)),
+        "ppt/slideMasters/slideMaster1.xml": pptx_slide_master_xml(),
+        "ppt/slideMasters/_rels/slideMaster1.xml.rels": pptx_slide_master_relationships_xml(),
+        "ppt/slideLayouts/slideLayout1.xml": pptx_slide_layout_xml(),
+        "ppt/slideLayouts/_rels/slideLayout1.xml.rels": pptx_slide_layout_relationships_xml(),
+        "ppt/theme/theme1.xml": pptx_theme_xml(),
+    }
+    for index, slide in enumerate(slides, start=1):
+        files[f"ppt/slides/slide{index}.xml"] = pptx_slide_xml(slide, index=index)
+        files[f"ppt/slides/_rels/slide{index}.xml.rels"] = pptx_slide_relationships_xml()
+
+    buffer = BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    return buffer.getvalue()
+
+
+def export_text_lines(*, task: ResearchTask, draft: ReportDraft, created_at: str) -> list[str]:
+    lines = [
+        draft.title,
+        f"{task.industry_name} | {task.region} | {task.time_range}",
+        f"导出时间：{created_at}",
+        "",
+    ]
+    previous_was_blank = False
+    for raw_line in draft.markdown.splitlines():
+        line = raw_line.strip()
+        if not line:
+            if not previous_was_blank:
+                lines.append("")
+            previous_was_blank = True
+            continue
+
+        heading = markdown_heading(line)
+        if heading is not None:
+            _, text = heading
+            cleaned = clean_markdown_inline(text)
+            if cleaned != draft.title:
+                lines.extend(["", cleaned])
+            previous_was_blank = False
+            continue
+
+        bullet = markdown_bullet(line)
+        if bullet is not None:
+            lines.append(f"• {clean_markdown_inline(bullet)}")
+            previous_was_blank = False
+            continue
+
+        lines.append(clean_markdown_inline(line))
+        previous_was_blank = False
+    return lines
+
+
+def wrap_export_line(line: str, limit: int) -> list[str]:
+    if not line:
+        return [""]
+
+    chunks: list[str] = []
+    current = ""
+    current_width = 0
+    for char in line:
+        char_width = display_width(char)
+        if current and current_width + char_width > limit:
+            chunks.append(current)
+            current = char
+            current_width = char_width
+        else:
+            current += char
+            current_width += char_width
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def display_width(char: str) -> int:
+    return 1 if ord(char) < 128 else 2
+
+
+def chunk_lines(lines: list[str], size: int) -> list[list[str]]:
+    return [lines[index : index + size] for index in range(0, len(lines), size)]
+
+
+def pdf_page_content(page_lines: list[str]) -> bytes:
+    commands = []
+    for index, line in enumerate(page_lines):
+        y = PDF_START_Y - index * PDF_LINE_HEIGHT
+        commands.append(f"BT /F1 10 Tf {PDF_MARGIN_X} {y} Td <{pdf_hex_text(line)}> Tj ET")
+    return "\n".join(commands).encode("ascii")
+
+
+def pdf_hex_text(value: str) -> str:
+    code_points = []
+    for char in value:
+        code_point = ord(char)
+        code_points.append(f"{code_point:04X}" if code_point <= 0xFFFF else "003F")
+    return "".join(code_points)
+
+
+def write_pdf_objects(objects: dict[int, bytes]) -> bytes:
+    buffer = BytesIO()
+    buffer.write(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets: dict[int, int] = {}
+    for object_id in sorted(objects):
+        offsets[object_id] = buffer.tell()
+        buffer.write(f"{object_id} 0 obj\n".encode("ascii"))
+        buffer.write(objects[object_id])
+        buffer.write(b"\nendobj\n")
+
+    xref_offset = buffer.tell()
+    max_object_id = max(objects)
+    buffer.write(f"xref\n0 {max_object_id + 1}\n".encode("ascii"))
+    buffer.write(b"0000000000 65535 f \n")
+    for object_id in range(1, max_object_id + 1):
+        offset = offsets.get(object_id)
+        if offset is None:
+            buffer.write(b"0000000000 65535 f \n")
+        else:
+            buffer.write(f"{offset:010d} 00000 n \n".encode("ascii"))
+    buffer.write(
+        f"trailer\n<< /Size {max_object_id + 1} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n".encode(
+            "ascii"
+        )
+    )
+    return buffer.getvalue()
+
+
+def build_presentation_slides(*, task: ResearchTask, draft: ReportDraft) -> list[PresentationSlide]:
+    sections = list(draft.sections or [])
+    slides = [
+        PresentationSlide(
+            title=draft.title,
+            subtitle=f"{task.industry_name} | {task.region} | {task.time_range}",
+            bullets=[
+                compact_pptx_text(task.research_goal or "围绕既定研究目标输出可追溯行业研究报告。"),
+                f"报告版本 v{draft.version}，当前状态：{draft.status.value}",
+                f"覆盖 {len(sections)} 个章节、{len(draft.evidence_ids or [])} 条证据、{len(draft.chart_suggestions or [])} 个图表建议。",
+            ],
+        )
+    ]
+
+    overview_bullets = [
+        compact_pptx_text(task.research_goal or "研究目标暂未填写。"),
+        compact_pptx_text(f"目标读者：{task.target_audience or '未指定'}"),
+        compact_pptx_text(f"排除范围：{task.exclusion_scope or '未指定'}"),
+    ]
+    overview_bullets.extend(coverage_bullets(draft.coverage))
+    slides.append(PresentationSlide(title="研究目标与覆盖", bullets=limit_pptx_bullets(overview_bullets)))
+
+    for section in sections[:PPTX_MAX_SECTION_SLIDES]:
+        if not isinstance(section, dict):
+            continue
+        title = compact_pptx_text(str(section.get("title") or "未命名章节"), limit=72)
+        bullets = section_bullets(section)
+        slides.append(PresentationSlide(title=title, bullets=limit_pptx_bullets(bullets)))
+
+    chart_bullets = chart_suggestion_bullets(draft.chart_suggestions or [])
+    if chart_bullets:
+        slides.append(PresentationSlide(title="图表建议", bullets=limit_pptx_bullets(chart_bullets)))
+
+    slides.append(
+        PresentationSlide(
+            title="交付与追溯",
+            bullets=[
+                "ZIP 包包含 report.pptx 与同源 report.md。",
+                "manifest.json 记录导出选项、质量门禁和交付物清单。",
+                "按导出选项保留引用、质量复核、人工复核、证据与来源快照。",
+            ],
+        )
+    )
+    return slides
+
+
+def coverage_bullets(coverage: object) -> list[str]:
+    if not isinstance(coverage, dict):
+        return []
+
+    bullets = []
+    for key, value in coverage.items():
+        if len(bullets) >= 2:
+            break
+        if isinstance(value, (str, int, float, bool)):
+            bullets.append(compact_pptx_text(f"{key}: {value}"))
+    return bullets
+
+
+def section_bullets(section: dict) -> list[str]:
+    bullets: list[str] = []
+    summary = section.get("summary")
+    if isinstance(summary, str) and summary.strip():
+        bullets.append(compact_pptx_text(summary))
+
+    claims = section.get("claims")
+    if isinstance(claims, list):
+        for claim in claims[:4]:
+            if not isinstance(claim, dict):
+                continue
+            claim_text = claim.get("claim_text")
+            if isinstance(claim_text, str) and claim_text.strip():
+                bullets.append(compact_pptx_text(claim_text))
+
+    missing_evidence_note = section.get("missing_evidence_note")
+    if isinstance(missing_evidence_note, str) and missing_evidence_note.strip():
+        bullets.append(compact_pptx_text(f"待补证：{missing_evidence_note}"))
+
+    return bullets or ["本章节暂无可汇报要点。"]
+
+
+def chart_suggestion_bullets(chart_suggestions: list[dict]) -> list[str]:
+    bullets = []
+    for chart in chart_suggestions[:PPTX_MAX_BULLETS_PER_SLIDE]:
+        if not isinstance(chart, dict):
+            continue
+        title = chart.get("title") or "未命名图表"
+        chart_type = chart.get("chart_type") or "chart"
+        description = chart.get("description") or ""
+        bullets.append(compact_pptx_text(f"{title}（{chart_type}）：{description}"))
+    return bullets
+
+
+def limit_pptx_bullets(bullets: list[str]) -> list[str]:
+    normalized = [compact_pptx_text(bullet) for bullet in bullets if bullet]
+    return normalized[:PPTX_MAX_BULLETS_PER_SLIDE] or ["暂无可汇报要点。"]
+
+
+def compact_pptx_text(value: str, *, limit: int = PPTX_BULLET_CHAR_LIMIT) -> str:
+    text = clean_markdown_inline(str(value))
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) <= limit:
+        return text
+    return f"{text[: limit - 1]}…"
+
+
+def pptx_content_types_xml(slide_count: int) -> str:
+    slide_overrides = "\n".join(
+        f'  <Override PartName="/ppt/slides/slide{index}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>'
+        for index in range(1, slide_count + 1)
+    )
+    return f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
+  <Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>
+  <Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>
+  <Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>
+  <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
+  <Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>
+{slide_overrides}
+</Types>"""
+
+
+def pptx_package_relationships_xml() -> str:
+    return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>
+  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>
+</Relationships>"""
+
+
+def pptx_core_properties_xml(*, task: ResearchTask, draft: ReportDraft, created_at: str) -> str:
+    return f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <dc:title>{xml_text(draft.title)}</dc:title>
+  <dc:subject>{xml_text(task.industry_name)}</dc:subject>
+  <dc:creator>{xml_text(draft.created_by)}</dc:creator>
+  <cp:keywords>行业研究;发布汇报;可追溯导出</cp:keywords>
+  <dcterms:created xsi:type="dcterms:W3CDTF">{xml_text(created_at)}</dcterms:created>
+  <dcterms:modified xsi:type="dcterms:W3CDTF">{xml_text(created_at)}</dcterms:modified>
+</cp:coreProperties>"""
+
+
+def pptx_app_properties_xml(slide_count: int) -> str:
+    return f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">
+  <Application>Industry Research Assistant</Application>
+  <PresentationFormat>On-screen Show (16:9)</PresentationFormat>
+  <Slides>{slide_count}</Slides>
+  <ScaleCrop>false</ScaleCrop>
+</Properties>"""
+
+
+def pptx_presentation_xml(slide_count: int) -> str:
+    slide_ids = "\n".join(
+        f'    <p:sldId id="{255 + index}" r:id="rId{index + 2}"/>' for index in range(1, slide_count + 1)
+    )
+    return f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:sldMasterIdLst>
+    <p:sldMasterId id="2147483648" r:id="rId1"/>
+  </p:sldMasterIdLst>
+  <p:sldIdLst>
+{slide_ids}
+  </p:sldIdLst>
+  <p:sldSz cx="{PPTX_SLIDE_WIDTH}" cy="{PPTX_SLIDE_HEIGHT}" type="wide"/>
+  <p:notesSz cx="6858000" cy="9144000"/>
+  <p:defaultTextStyle>
+    <a:defPPr><a:defRPr lang="zh-CN"/></a:defPPr>
+  </p:defaultTextStyle>
+</p:presentation>"""
+
+
+def pptx_presentation_relationships_xml(slide_count: int) -> str:
+    slide_relationships = "\n".join(
+        f'  <Relationship Id="rId{index + 2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide{index}.xml"/>'
+        for index in range(1, slide_count + 1)
+    )
+    return f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>
+{slide_relationships}
+</Relationships>"""
+
+
+def pptx_slide_master_xml() -> str:
+    return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld>
+    <p:spTree>
+      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+  <p:sldLayoutIdLst>
+    <p:sldLayoutId id="2147483649" r:id="rId1"/>
+  </p:sldLayoutIdLst>
+  <p:txStyles>
+    <p:titleStyle><a:lvl1pPr algn="l"><a:defRPr sz="3600" b="1"/></a:lvl1pPr></p:titleStyle>
+    <p:bodyStyle><a:lvl1pPr marL="285750" indent="-171450"><a:defRPr sz="1800"/></a:lvl1pPr></p:bodyStyle>
+    <p:otherStyle><a:lvl1pPr><a:defRPr sz="1800"/></a:lvl1pPr></p:otherStyle>
+  </p:txStyles>
+</p:sldMaster>"""
+
+
+def pptx_slide_master_relationships_xml() -> str:
+    return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>
+</Relationships>"""
+
+
+def pptx_slide_layout_xml() -> str:
+    return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="blank" preserve="1">
+  <p:cSld name="Blank">
+    <p:spTree>
+      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
+</p:sldLayout>"""
+
+
+def pptx_slide_layout_relationships_xml() -> str:
+    return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>
+</Relationships>"""
+
+
+def pptx_theme_xml() -> str:
+    return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Industry Research">
+  <a:themeElements>
+    <a:clrScheme name="Industry Research">
+      <a:dk1><a:srgbClr val="0F172A"/></a:dk1>
+      <a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>
+      <a:dk2><a:srgbClr val="334155"/></a:dk2>
+      <a:lt2><a:srgbClr val="F8FAFC"/></a:lt2>
+      <a:accent1><a:srgbClr val="2563EB"/></a:accent1>
+      <a:accent2><a:srgbClr val="059669"/></a:accent2>
+      <a:accent3><a:srgbClr val="D97706"/></a:accent3>
+      <a:accent4><a:srgbClr val="7C3AED"/></a:accent4>
+      <a:accent5><a:srgbClr val="0891B2"/></a:accent5>
+      <a:accent6><a:srgbClr val="DB2777"/></a:accent6>
+      <a:hlink><a:srgbClr val="2563EB"/></a:hlink>
+      <a:folHlink><a:srgbClr val="64748B"/></a:folHlink>
+    </a:clrScheme>
+    <a:fontScheme name="Industry Research">
+      <a:majorFont><a:latin typeface="Microsoft YaHei"/><a:ea typeface="Microsoft YaHei"/><a:cs typeface="Microsoft YaHei"/></a:majorFont>
+      <a:minorFont><a:latin typeface="Microsoft YaHei"/><a:ea typeface="Microsoft YaHei"/><a:cs typeface="Microsoft YaHei"/></a:minorFont>
+    </a:fontScheme>
+    <a:fmtScheme name="Industry Research">
+      <a:fillStyleLst>
+        <a:solidFill><a:schemeClr val="lt1"/></a:solidFill>
+        <a:solidFill><a:schemeClr val="accent1"/></a:solidFill>
+        <a:solidFill><a:schemeClr val="accent2"/></a:solidFill>
+      </a:fillStyleLst>
+      <a:lnStyleLst>
+        <a:ln w="6350" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:prstDash val="solid"/></a:ln>
+        <a:ln w="12700" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="accent2"/></a:solidFill><a:prstDash val="solid"/></a:ln>
+        <a:ln w="19050" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="dk2"/></a:solidFill><a:prstDash val="solid"/></a:ln>
+      </a:lnStyleLst>
+      <a:effectStyleLst>
+        <a:effectStyle><a:effectLst/></a:effectStyle>
+        <a:effectStyle><a:effectLst/></a:effectStyle>
+        <a:effectStyle><a:effectLst/></a:effectStyle>
+      </a:effectStyleLst>
+      <a:bgFillStyleLst>
+        <a:solidFill><a:schemeClr val="lt1"/></a:solidFill>
+        <a:solidFill><a:schemeClr val="lt2"/></a:solidFill>
+        <a:solidFill><a:schemeClr val="accent1"/></a:solidFill>
+      </a:bgFillStyleLst>
+    </a:fmtScheme>
+  </a:themeElements>
+  <a:objectDefaults/>
+  <a:extraClrSchemeLst/>
+</a:theme>"""
+
+
+def pptx_slide_xml(slide: PresentationSlide, *, index: int) -> str:
+    title_shape = pptx_text_shape(
+        shape_id=2,
+        name="Title",
+        x=609600,
+        y=457200,
+        cx=10972800,
+        cy=914400,
+        paragraphs=[slide.title],
+        font_size=3200 if index == 1 else 2800,
+        bold=True,
+        color="0F172A",
+    )
+    subtitle_shape = ""
+    bullet_y = 1828800
+    if slide.subtitle:
+        subtitle_shape = pptx_text_shape(
+            shape_id=3,
+            name="Subtitle",
+            x=609600,
+            y=1219200,
+            cx=10972800,
+            cy=457200,
+            paragraphs=[slide.subtitle],
+            font_size=1600,
+            color="475569",
+        )
+        bullet_y = 2011680
+
+    bullet_shape_id = 4 if slide.subtitle else 3
+    bullet_shape = pptx_text_shape(
+        shape_id=bullet_shape_id,
+        name="Bullets",
+        x=914400,
+        y=bullet_y,
+        cx=10363200,
+        cy=4114800,
+        paragraphs=slide.bullets,
+        font_size=1800,
+        bullet=True,
+        color="334155",
+    )
+    footer_shape = pptx_text_shape(
+        shape_id=bullet_shape_id + 1,
+        name="Footer",
+        x=9144000,
+        y=6400800,
+        cx=2438400,
+        cy=274320,
+        paragraphs=[f"{index}"],
+        font_size=1000,
+        color="94A3B8",
+    )
+    accent = pptx_rect_shape(shape_id=bullet_shape_id + 2, name="Accent", x=0, y=0, cx=12192000, cy=91440, color="2563EB")
+    return f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld>
+    <p:bg><p:bgPr><a:solidFill><a:srgbClr val="F8FAFC"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>
+    <p:spTree>
+      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
+      {accent}
+      {title_shape}
+      {subtitle_shape}
+      {bullet_shape}
+      {footer_shape}
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
+</p:sld>"""
+
+
+def pptx_slide_relationships_xml() -> str:
+    return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+</Relationships>"""
+
+
+def pptx_rect_shape(*, shape_id: int, name: str, x: int, y: int, cx: int, cy: int, color: str) -> str:
+    return f"""<p:sp>
+        <p:nvSpPr><p:cNvPr id="{shape_id}" name="{xml_text(name)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+        <p:spPr>
+          <a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>
+          <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+          <a:solidFill><a:srgbClr val="{color}"/></a:solidFill>
+          <a:ln><a:noFill/></a:ln>
+        </p:spPr>
+      </p:sp>"""
+
+
+def pptx_text_shape(
+    *,
+    shape_id: int,
+    name: str,
+    x: int,
+    y: int,
+    cx: int,
+    cy: int,
+    paragraphs: list[str],
+    font_size: int,
+    color: str,
+    bold: bool = False,
+    bullet: bool = False,
+) -> str:
+    body = "".join(pptx_paragraph(text=text, font_size=font_size, color=color, bold=bold, bullet=bullet) for text in paragraphs)
+    return f"""<p:sp>
+        <p:nvSpPr><p:cNvPr id="{shape_id}" name="{xml_text(name)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+        <p:spPr>
+          <a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>
+          <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+          <a:noFill/>
+          <a:ln><a:noFill/></a:ln>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr wrap="square" anchor="t"/>
+          <a:lstStyle/>
+          {body}
+        </p:txBody>
+      </p:sp>"""
+
+
+def pptx_paragraph(*, text: str, font_size: int, color: str, bold: bool = False, bullet: bool = False) -> str:
+    bold_attr = ' b="1"' if bold else ""
+    paragraph_properties = ""
+    if bullet:
+        paragraph_properties = '<a:pPr marL="342900" indent="-171450"><a:buChar char="•"/></a:pPr>'
+    return f"""<a:p>
+            {paragraph_properties}
+            <a:r>
+              <a:rPr lang="zh-CN" sz="{font_size}"{bold_attr}>
+                <a:solidFill><a:srgbClr val="{color}"/></a:solidFill>
+                <a:latin typeface="Microsoft YaHei"/>
+                <a:ea typeface="Microsoft YaHei"/>
+              </a:rPr>
+              <a:t>{xml_text(text)}</a:t>
+            </a:r>
+            <a:endParaRPr lang="zh-CN" sz="{font_size}"/>
+          </a:p>"""
 
 
 def docx_content_types_xml() -> str:
