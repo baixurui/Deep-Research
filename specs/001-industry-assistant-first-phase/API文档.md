@@ -2,7 +2,7 @@
 
 ## 1. 设计原则
 
-本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订、`F9` 版本导出、`F10` 博查资料发现、`F11` 资料质量增强、`F12` 资料发现导入护栏、`F13` DOCX 发布级导出、`F14` Agent 运行轨迹、`F15` PDF/PPTX 发布级导出和 `F16` 图表资产落地增量。
+本文件覆盖 V1 第一阶段的 `F0 / F1 / F2` 主流程，以及已实现的 `F3` 资料接入、`F4` 来源与证据表、`F5` 报告初稿、`F6` 引用溯源、`F7` 质量门禁、`F8` 人审修订、`F9` 版本导出、`F10` 博查资料发现、`F11` 资料质量增强、`F12` 资料发现导入护栏、`F13` DOCX 发布级导出、`F14` Agent 运行轨迹、`F15` PDF/PPTX 发布级导出、`F16` 图表资产落地和 `F17` 首页任务工作台增量。
 
 API 设计遵循以下原则：
 
@@ -87,6 +87,60 @@ API 设计遵循以下原则：
 
 - `task_id` 不存在时返回未找到。
 - 响应必须包含任务当前状态和关联工作区。
+
+---
+
+## 3A. 查询研究任务列表与首页摘要
+
+### 基本信息
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks`
+
+按创建时间倒序返回任务列表。F17 后，每个任务会包含首页任务工作台所需的 `workflow_summary`。
+
+### 响应字段
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `task_id` | uuid | 研究任务 ID |
+| `workspace_id` | uuid/null | 关联 Shared Workspace |
+| `industry_name` | string | 行业名称 |
+| `region` | string | 研究地区 |
+| `time_range` | string | 研究时间范围 |
+| `status` | string | 任务状态 |
+| `created_at` | datetime/null | 创建时间 |
+| `updated_at` | datetime/null | 更新时间 |
+| `workflow_summary` | object | 首页工作台摘要 |
+
+`workflow_summary` 关键字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `stage` | string | 当前阶段 key，例如 `plan_confirmation`、`source_ingestion`、`draft_generation`、`delivered` |
+| `stage_label` | string | 中文阶段标签 |
+| `progress_percent` | number | 首页展示用流程进度，范围 0-100 |
+| `workspace` | object | 工作区初始化状态和五类池状态 |
+| `counts` | object | 来源、可用来源、证据、草稿、图表、引用、质量门禁、导出和 AgentRun 计数 |
+| `latest` | object | 最新计划、草稿、质量门禁和导出对象的 ID、状态、版本或评分 |
+| `next_step` | object | 下一步动作 |
+
+`next_step` 关键字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `key` | string | 动作 key，例如 `confirm_plan`、`extract_evidence`、`create_export` |
+| `label` | string | 首页按钮文本 |
+| `description` | string | 下一步说明 |
+| `target` | string | 前端路由目标：`task_detail`、`plan_confirmation`、`ingestion` 或 `draft` |
+| `target_id` | uuid/null | 目标对象 ID，计划确认页使用 `plan_id` |
+| `blocked` | boolean | 是否为阻断型动作 |
+
+### 规则
+
+- 列表摘要只读取既有任务、工作区、计划、来源、证据、草稿、引用、质量门禁、导出和 AgentRun 记录，不创建业务产物。
+- 下一步动作按主链路计算：计划确认 → 资料接入 → 证据抽取 → 报告初稿 → 质量门禁/人审 → 版本导出 → 交付包查看。
+- 工作区未就绪、任务终止或计划未确认时，摘要必须明确给出阻断状态。
 
 ---
 

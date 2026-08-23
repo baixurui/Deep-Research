@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from app.models.enums import TaskStatus
+from app.models.enums import ExportFormat, ExportStatus, PlanStatus, QualityReviewStatus, ReportDraftStatus, TaskStatus, WorkspaceInitStatus, WorkspacePoolStatus
 from app.schemas.common import SchemaBase
 
 
@@ -31,3 +31,59 @@ class ResearchTaskListItem(SchemaBase):
     time_range: str
     status: TaskStatus
     created_at: datetime | None = None
+    updated_at: datetime | None = None
+    workflow_summary: "ResearchTaskWorkflowSummary"
+
+
+class TaskWorkflowCounts(SchemaBase):
+    source_count: int = 0
+    ready_source_count: int = 0
+    evidence_count: int = 0
+    draft_count: int = 0
+    chart_count: int = 0
+    citation_count: int = 0
+    quality_review_count: int = 0
+    export_count: int = 0
+    agent_run_count: int = 0
+
+
+class TaskLatestObjects(SchemaBase):
+    plan_id: UUID | None = None
+    plan_status: PlanStatus | None = None
+    draft_id: UUID | None = None
+    draft_version: int | None = None
+    draft_status: ReportDraftStatus | None = None
+    quality_review_id: UUID | None = None
+    quality_review_status: QualityReviewStatus | None = None
+    quality_score: int | None = None
+    export_id: UUID | None = None
+    export_format: ExportFormat | None = None
+    export_status: ExportStatus | None = None
+
+
+class TaskWorkspaceSummary(SchemaBase):
+    init_status: WorkspaceInitStatus | None = None
+    source_pool_status: WorkspacePoolStatus | None = None
+    evidence_pool_status: WorkspacePoolStatus | None = None
+    draft_pool_status: WorkspacePoolStatus | None = None
+    chart_pool_status: WorkspacePoolStatus | None = None
+    review_record_status: WorkspacePoolStatus | None = None
+
+
+class TaskNextStep(SchemaBase):
+    key: str
+    label: str
+    description: str
+    target: str
+    target_id: UUID | None = None
+    blocked: bool = False
+
+
+class ResearchTaskWorkflowSummary(SchemaBase):
+    stage: str
+    stage_label: str
+    progress_percent: int
+    workspace: TaskWorkspaceSummary
+    counts: TaskWorkflowCounts
+    latest: TaskLatestObjects
+    next_step: TaskNextStep
