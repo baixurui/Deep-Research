@@ -25,19 +25,7 @@ def create_research_task(payload: ResearchTaskCreate, db: Session = Depends(get_
 
 @router.get("/research-tasks", response_model=list[ResearchTaskListItem])
 def list_research_tasks(db: Session = Depends(get_db)) -> list[ResearchTaskListItem]:
-    tasks = ResearchTaskService(db).list_tasks()
-    return [
-        ResearchTaskListItem.model_validate({
-            "task_id": task.task_id,
-            "workspace_id": task.workspace.workspace_id if task.workspace else None,
-            "industry_name": task.industry_name,
-            "region": task.region,
-            "time_range": task.time_range,
-            "status": task.status,
-            "created_at": task.created_at,
-        })
-        for task in tasks
-    ]
+    return [ResearchTaskListItem.model_validate(item) for item in ResearchTaskService(db).list_task_summaries()]
 
 
 @router.get("/research-tasks/{task_id}", response_model=ResearchTaskRead)

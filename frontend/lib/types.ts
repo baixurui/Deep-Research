@@ -632,6 +632,64 @@ export interface ResearchTaskSummary {
   time_range: string;
   status: TaskStatus;
   created_at: string | null;
+  updated_at: string | null;
+  workflow_summary: ResearchTaskWorkflowSummary;
+}
+
+export interface TaskWorkflowCounts {
+  source_count: number;
+  ready_source_count: number;
+  evidence_count: number;
+  draft_count: number;
+  chart_count: number;
+  citation_count: number;
+  quality_review_count: number;
+  export_count: number;
+  agent_run_count: number;
+}
+
+export interface TaskLatestObjects {
+  plan_id: string | null;
+  plan_status: PlanStatus | null;
+  draft_id: string | null;
+  draft_version: number | null;
+  draft_status: ReportDraftStatus | null;
+  quality_review_id: string | null;
+  quality_review_status: QualityReviewStatus | null;
+  quality_score: number | null;
+  export_id: string | null;
+  export_format: ExportFormat | null;
+  export_status: ExportStatus | null;
+}
+
+export interface TaskWorkspaceSummary {
+  init_status: WorkspaceInitStatus | null;
+  source_pool_status: WorkspacePoolStatus | null;
+  evidence_pool_status: WorkspacePoolStatus | null;
+  draft_pool_status: WorkspacePoolStatus | null;
+  chart_pool_status: WorkspacePoolStatus | null;
+  review_record_status: WorkspacePoolStatus | null;
+}
+
+export type TaskWorkflowTarget = "task_detail" | "plan_confirmation" | "ingestion" | "draft";
+
+export interface TaskNextStep {
+  key: string;
+  label: string;
+  description: string;
+  target: TaskWorkflowTarget;
+  target_id: string | null;
+  blocked: boolean;
+}
+
+export interface ResearchTaskWorkflowSummary {
+  stage: string;
+  stage_label: string;
+  progress_percent: number;
+  workspace: TaskWorkspaceSummary;
+  counts: TaskWorkflowCounts;
+  latest: TaskLatestObjects;
+  next_step: TaskNextStep;
 }
 
 export interface ResearchPlanSummary {
