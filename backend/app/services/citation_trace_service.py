@@ -19,6 +19,8 @@ from app.models.source import Source
 from app.models.workspace_artifact import WorkspaceArtifact
 
 TRACE_GENERATOR_VERSION = "rule_based_citation_trace_v1"
+CITATION_MARKER_RE = re.compile(r"\[[Ee]\d+(?:\s*[,;，；、]\s*[Ee]?\d+)*\]|【[Ee]\d+(?:\s*[,;，；、]\s*[Ee]?\d+)*】")
+MIN_TEXT_OVERLAP_CHARS = 12
 
 
 @dataclass(frozen=True)
@@ -221,6 +223,8 @@ def build_citation_traces(
         claims = section.get("claims", [])
         for claim in claims:
             evidence_ids = [str(evidence_id) for evidence_id in claim.get("evidence_ids", [])]
+            if should_skip_citation_claim(section, claim, evidence_ids):
+                continue
             if not evidence_ids:
                 sort_order += 1
                 traces.append(
@@ -253,6 +257,30 @@ def build_citation_traces(
                     )
                 )
     return traces
+
+
+def should_skip_citation_claim(section: dict, claim: dict, evidence_ids: list[str]) -> bool:
+    if evidence_ids:
+        return False
+    if str(section.get("section_id", "")) != "scope_method":
+        return False
+    return is_non_evidentiary_placeholder_claim(claim)
+
+
+def is_non_evidentiary_placeholder_claim(claim: dict) -> bool:
+    claim_type = str(claim.get("claim_type", "")).lower()
+    status = str(claim.get("status", "")).lower()
+    if claim_type not in {"unknown", "method", "scope_method"} or status != "needs_evidence":
+        return False
+    return is_placeholder_claim_text(str(claim.get("claim_text", "")))
+
+
+def is_placeholder_claim_text(value: str) -> bool:
+    normalized = normalize_for_overlap(value)
+    return (
+        "\u8bc1\u636e\u4e0d\u8db3" in normalized
+        and ("\u4e0d\u8f93\u51fa\u786e\u5b9a\u6027\u7ed3\u8bba" in normalized or "\u6682\u4e0d\u8f93\u51fa" in normalized)
+    )
 
 
 def missing_evidence_trace(
@@ -378,18 +406,52 @@ def classify_support(*, claim_text: str, evidence: Evidence, source: Source | No
 
 
 def evidence_directly_overlaps_claim(claim_text: str, evidence: Evidence) -> bool:
-    haystack = normalize_for_overlap(" ".join([claim_text, evidence.evidence_text, evidence.quote]))
+    claim_norm = normalize_for_overlap(strip_citation_markers(claim_text))
+    evidence_text_norm = normalize_for_overlap(strip_citation_markers(" ".join([evidence.evidence_text or "", evidence.quote or ""])))
+    if has_significant_text_overlap(claim_norm, evidence_text_norm):
+        return True
+
+    evidence_context = normalize_for_overlap(
+        " ".join(
+            [
+                evidence.evidence_text or "",
+                evidence.quote or "",
+                evidence.subject or "",
+                evidence.metric_name or "",
+                evidence.value_text or "",
+                evidence.region or "",
+                evidence.time_range or "",
+            ]
+        )
+    )
     tokens = [evidence.subject, evidence.metric_name, evidence.value_text, evidence.region, evidence.time_range]
     meaningful_tokens = [normalize_for_overlap(token) for token in tokens if token]
-    if any(token and token in haystack for token in meaningful_tokens):
+    if any(token and token in claim_norm and token in evidence_context for token in meaningful_tokens):
         return True
     claim_numbers = set(re.findall(r"\d+(?:\.\d+)?", claim_text))
-    evidence_numbers = set(re.findall(r"\d+(?:\.\d+)?", " ".join([evidence.evidence_text, evidence.quote, evidence.value_text or ""])))
+    evidence_numbers = set(re.findall(r"\d+(?:\.\d+)?", " ".join([evidence.evidence_text or "", evidence.quote or "", evidence.value_text or ""])))
     return bool(claim_numbers & evidence_numbers)
 
 
+def strip_citation_markers(value: str) -> str:
+    return CITATION_MARKER_RE.sub("", value or "")
+
+
+def has_significant_text_overlap(claim_norm: str, evidence_norm: str) -> bool:
+    if len(claim_norm) < MIN_TEXT_OVERLAP_CHARS or len(evidence_norm) < MIN_TEXT_OVERLAP_CHARS:
+        return False
+    shorter, longer = sorted((claim_norm, evidence_norm), key=len)
+    if shorter in longer:
+        return True
+    window_size = min(24, len(shorter))
+    if window_size < MIN_TEXT_OVERLAP_CHARS:
+        return False
+    stride = max(1, window_size // 3)
+    return any(shorter[index : index + window_size] in longer for index in range(0, len(shorter) - window_size + 1, stride))
+
+
 def normalize_for_overlap(value: str) -> str:
-    return re.sub(r"\s+", "", value).lower()
+    return re.sub(r"[\s\[\]（）()。，,、；;：:!！?？\"'“”‘’《》<>-]+", "", value or "").lower()
 
 
 def source_snapshot(source: Source | None) -> dict:

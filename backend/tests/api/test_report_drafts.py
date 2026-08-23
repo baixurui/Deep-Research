@@ -16,8 +16,22 @@ from app.models.research_task import ResearchTask
 from app.models.shared_workspace import SharedWorkspace
 from app.models.source import Source
 from app.models.workspace_artifact import WorkspaceArtifact
+from app.services.report_draft_service import build_claims
 
 client = TestClient(app)
+
+
+def test_scope_method_section_does_not_emit_placeholder_claim():
+    assert build_claims("scope_method", [], {}) == []
+
+
+def test_empty_evidence_business_section_still_emits_missing_evidence_claim():
+    claims = build_claims("market_growth", [], {})
+
+    assert len(claims) == 1
+    assert claims[0]["claim_id"] == "market_growth-C1"
+    assert claims[0]["status"] == "needs_evidence"
+    assert claims[0]["evidence_ids"] == []
 
 
 def get_test_db(session):

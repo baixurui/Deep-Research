@@ -17,8 +17,20 @@ from app.models.research_task import ResearchTask
 from app.models.shared_workspace import SharedWorkspace
 from app.models.source import Source
 from app.models.workspace_artifact import WorkspaceArtifact
+from app.services.citation_trace_service import evidence_directly_overlaps_claim
 
 client = TestClient(app)
+
+
+def test_evidence_overlap_accepts_exact_non_numeric_text_match():
+    claim_text = "\u5934\u90e8\u4f01\u4e1a\u6301\u7eed\u964d\u4ef7\u53ef\u80fd\u538b\u7f29\u4e8c\u4e09\u7ebf\u4f01\u4e1a\u5229\u6da6"
+    evidence = Evidence(
+        subject="\u7ade\u4e89\u683c\u5c40",
+        evidence_text=claim_text,
+        quote=claim_text,
+    )
+
+    assert evidence_directly_overlaps_claim(claim_text, evidence) is True
 
 
 def get_test_db(session):
