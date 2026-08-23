@@ -360,6 +360,17 @@ export interface DraftSection {
   min_evidence?: number | null;
 }
 
+export interface DraftChartInterpretation {
+  summary: string;
+  key_observations: string[];
+  review_notes: string[];
+  data_profile: Record<string, unknown>;
+  template_key?: string | null;
+  template_name?: string | null;
+  source_description?: string | null;
+  generator_version?: string | null;
+}
+
 export interface DraftChartSuggestion {
   chart_id: string;
   artifact_id?: string | null;
@@ -369,6 +380,7 @@ export interface DraftChartSuggestion {
   description: string;
   evidence_ids: string[];
   data_points: Array<Record<string, unknown>>;
+  interpretation?: DraftChartInterpretation | null;
   asset_path?: string | null;
   data_path?: string | null;
   asset_checksum?: string | null;

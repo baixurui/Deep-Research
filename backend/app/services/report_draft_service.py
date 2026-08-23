@@ -27,6 +27,7 @@ from app.services.source_ingestion_service import resolve_storage_root
 
 GENERATOR_VERSION = "rule_based_report_v1"
 CHART_ASSET_GENERATOR_VERSION = "rule_based_chart_asset_v1"
+CHART_INTERPRETATION_GENERATOR_VERSION = "rule_based_chart_interpretation_v1"
 CHART_WIDTH = 960
 CHART_HEIGHT = 540
 CHART_GENERATED_FIELDS = {
@@ -600,6 +601,7 @@ def chart_suggestion(
     *,
     report_template: ReportTemplateDefinition | None = None,
 ) -> dict:
+    data_points = [chart_data_point(item, index) for index, item in enumerate(evidence, start=1)]
     return {
         "chart_id": chart_id,
         "chart_type": chart_type,
@@ -607,7 +609,15 @@ def chart_suggestion(
         "status": "draft",
         "description": description,
         "evidence_ids": [str(item.evidence_id) for item in evidence],
-        "data_points": [chart_data_point(item, index) for index, item in enumerate(evidence, start=1)],
+        "data_points": data_points,
+        "interpretation": build_chart_interpretation(
+            title=title,
+            chart_type=chart_type,
+            description=description,
+            evidence=evidence,
+            data_points=data_points,
+            report_template=report_template,
+        ),
         "unit": first_value(evidence, "unit"),
         "region": first_value(evidence, "region"),
         "time_range": first_value(evidence, "time_range"),
@@ -630,6 +640,136 @@ def chart_data_point(evidence: Evidence, index: int) -> dict:
         "source_location": evidence.source_location,
         "confidence_score": evidence.confidence_score,
     }
+
+
+def build_chart_interpretation(
+    *,
+    title: str,
+    chart_type: str,
+    description: str,
+    evidence: list[Evidence],
+    data_points: list[dict],
+    report_template: ReportTemplateDefinition | None,
+) -> dict:
+    profile = chart_data_profile(evidence, data_points)
+    summary = chart_interpretation_summary(title=title, chart_type=chart_type, profile=profile)
+    return {
+        "summary": summary,
+        "key_observations": chart_key_observations(title=title, chart_type=chart_type, profile=profile),
+        "review_notes": chart_review_notes(chart_type=chart_type, profile=profile),
+        "data_profile": profile,
+        "template_key": report_template.key.value if report_template else None,
+        "template_name": report_template.name if report_template else None,
+        "source_description": description,
+        "generator_version": CHART_INTERPRETATION_GENERATOR_VERSION,
+    }
+
+
+def chart_data_profile(evidence: list[Evidence], data_points: list[dict]) -> dict:
+    subjects = sorted({item.subject for item in evidence if item.subject})
+    metrics = sorted({item.metric_name for item in evidence if item.metric_name})
+    sources = sorted({item.source.source_name for item in evidence if item.source and item.source.source_name})
+    regions = sorted({item.region for item in evidence if item.region})
+    time_ranges = sorted({item.time_range for item in evidence if item.time_range})
+    units = sorted({item.unit for item in evidence if item.unit})
+    numeric_points = [point for point in data_points if point.get("numeric_value") is not None]
+    profile = {
+        "evidence_count": len(evidence),
+        "data_point_count": len(data_points),
+        "numeric_point_count": len(numeric_points),
+        "subject_count": len(subjects),
+        "source_count": len(sources),
+        "subjects": subjects,
+        "metrics": metrics,
+        "sources": sources,
+        "regions": regions,
+        "time_ranges": time_ranges,
+        "units": units,
+        "has_mixed_units": len(units) > 1,
+        "has_multiple_time_ranges": len(time_ranges) > 1,
+    }
+    if numeric_points:
+        profile["max_point"] = chart_extreme_point(max(numeric_points, key=lambda point: float(point["numeric_value"])))
+        profile["min_point"] = chart_extreme_point(min(numeric_points, key=lambda point: float(point["numeric_value"])))
+    return profile
+
+
+def chart_extreme_point(point: dict) -> dict:
+    return {
+        "label": point.get("label") or point.get("subject"),
+        "value_text": point.get("value_text"),
+        "numeric_value": point.get("numeric_value"),
+        "unit": point.get("unit"),
+        "time_range": point.get("time_range"),
+        "source_name": point.get("source_name"),
+    }
+
+
+def chart_interpretation_summary(*, title: str, chart_type: str, profile: dict) -> str:
+    data_point_count = int(profile.get("data_point_count") or 0)
+    evidence_count = int(profile.get("evidence_count") or 0)
+    subjects = profile.get("subjects") or []
+    subject_text = "、".join(subjects[:3]) if subjects else "综合主题"
+    chart_type_label = chart_type_name(chart_type)
+    if data_point_count == 0:
+        return f"{title} 暂无可解读数据点，需要补充证据后再形成图表判断。"
+    if chart_type == "network":
+        return f"{title} 基于 {evidence_count} 条证据连接 {len(subjects) or 1} 个主题，用于观察{subject_text}之间的关系。"
+    if chart_type == "line":
+        return f"{title} 基于 {data_point_count} 个数据点观察{subject_text}的变化，需要结合时间口径复核趋势含义。"
+    if chart_type == "bar":
+        return f"{title} 基于 {data_point_count} 个数据点对比{subject_text}，适合识别相对高低和集中度线索。"
+    return f"{title} 汇总 {data_point_count} 个数据点和 {evidence_count} 条证据，作为{chart_type_label}型事实底稿。"
+
+
+def chart_key_observations(*, title: str, chart_type: str, profile: dict) -> list[str]:
+    observations = [
+        f"当前图表绑定 {profile.get('evidence_count', 0)} 条证据，形成 {profile.get('data_point_count', 0)} 个数据点。",
+    ]
+    subjects = profile.get("subjects") or []
+    if subjects:
+        observations.append(f"证据主题覆盖 {join_preview(subjects)}。")
+    time_ranges = profile.get("time_ranges") or []
+    if time_ranges:
+        observations.append(f"时间口径覆盖 {join_preview(time_ranges)}。")
+    max_point = profile.get("max_point")
+    min_point = profile.get("min_point")
+    if isinstance(max_point, dict) and isinstance(min_point, dict):
+        observations.append(f"最高数值来自 {point_label(max_point)}，最低数值来自 {point_label(min_point)}。")
+    if chart_type == "network" and subjects:
+        observations.append(f"关系图以 {join_preview(subjects, limit=4)} 为主要节点线索。")
+    return observations[:4]
+
+
+def chart_review_notes(*, chart_type: str, profile: dict) -> list[str]:
+    notes = ["图表为规则生成草稿，正式使用前需回到原文复核定义、单位和时间范围。"]
+    if profile.get("has_mixed_units"):
+        notes.append("数据点存在多个单位，不宜直接比较绝对值。")
+    if chart_type == "line" and not profile.get("has_multiple_time_ranges"):
+        notes.append("趋势图当前时间口径较少，应补充多期数据或确认是否只是多指标对比。")
+    if int(profile.get("numeric_point_count") or 0) < int(profile.get("data_point_count") or 0):
+        notes.append("部分数据点缺少结构化数值，图表解读需结合文字证据。")
+    if int(profile.get("source_count") or 0) <= 1:
+        notes.append("来源覆盖较窄，建议补充不同发布方交叉验证。")
+    return notes
+
+
+def chart_type_name(chart_type: str) -> str:
+    return {"table": "表格", "line": "折线图", "bar": "柱状图", "network": "关系图"}.get(chart_type, chart_type)
+
+
+def join_preview(values: list[str], *, limit: int = 3) -> str:
+    preview = values[:limit]
+    suffix = f"等 {len(values)} 项" if len(values) > limit else ""
+    return "、".join(preview) + suffix
+
+
+def point_label(point: dict) -> str:
+    label = str(point.get("label") or "-")
+    value = point.get("value_text") or point.get("numeric_value")
+    unit = point.get("unit")
+    value_text = f"{value}{unit}" if value is not None and unit and str(unit) not in str(value) else str(value or "-")
+    return f"{label}（{value_text}）"
 
 
 def first_value(evidence: list[Evidence], field_name: str) -> str | None:
@@ -676,6 +816,7 @@ def chart_data_payload(draft: ReportDraft, suggestion: dict) -> dict:
         "report_template": suggestion.get("report_template") or draft.draft_metadata.get("report_template"),
         "data_points": suggestion.get("data_points") or [],
         "evidence_ids": suggestion.get("evidence_ids") or [],
+        "interpretation": suggestion.get("interpretation") or {},
         "generator_version": CHART_ASSET_GENERATOR_VERSION,
     }
 
@@ -690,6 +831,7 @@ def chart_artifact_metadata(draft: ReportDraft, suggestion: dict, asset_metadata
         "description": suggestion["description"],
         "evidence_ids": suggestion.get("evidence_ids", []),
         "data_points": suggestion.get("data_points", []),
+        "interpretation": suggestion.get("interpretation") or {},
         "unit": suggestion.get("unit"),
         "region": suggestion.get("region"),
         "time_range": suggestion.get("time_range"),
@@ -949,6 +1091,14 @@ def render_markdown(
     if chart_suggestions:
         for chart in chart_suggestions:
             lines.append(f"- {chart['title']}：{chart['description']}（绑定证据 {', '.join(chart['evidence_ids'])}）")
+            interpretation = chart.get("interpretation") or {}
+            summary = interpretation.get("summary")
+            if summary:
+                lines.append(f"  - 解读：{summary}")
+            for observation in (interpretation.get("key_observations") or [])[:2]:
+                lines.append(f"  - 观察：{observation}")
+            for note in (interpretation.get("review_notes") or [])[:1]:
+                lines.append(f"  - 复核：{note}")
     else:
         lines.append("- 当前证据池没有形成可结构化图表的最低数据点。")
 

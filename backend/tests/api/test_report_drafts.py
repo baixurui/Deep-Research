@@ -175,8 +175,13 @@ def test_generate_report_draft_creates_versioned_markdown_artifacts_and_updates_
     assert len(first_chart["asset_checksum"]) == 64
     assert len(first_chart["data_checksum"]) == 64
     assert first_chart["data_points"]
+    assert first_chart["interpretation"]["summary"]
+    assert first_chart["interpretation"]["key_observations"]
+    assert first_chart["interpretation"]["review_notes"]
+    assert first_chart["interpretation"]["data_profile"]["evidence_count"] == len(first_chart["evidence_ids"])
     assert Path(first_chart["asset_path"]).exists()
     assert Path(first_chart["data_path"]).exists()
+    assert "解读：" in draft["markdown"]
 
     svg_response = client.get(first_chart["preview_url"])
     data_response = client.get(first_chart["data_url"])
@@ -187,6 +192,7 @@ def test_generate_report_draft_creates_versioned_markdown_artifacts_and_updates_
     chart_data = data_response.json()
     assert chart_data["chart_id"] == first_chart["chart_id"]
     assert chart_data["data_points"][0]["evidence_id"]
+    assert chart_data["interpretation"]["summary"] == first_chart["interpretation"]["summary"]
 
     session.refresh(task.workspace)
     assert task.workspace.draft_pool_status == WorkspacePoolStatus.ACTIVE
@@ -204,6 +210,7 @@ def test_generate_report_draft_creates_versioned_markdown_artifacts_and_updates_
     assert len(chart_artifacts) == body["chart_count"]
     assert all(artifact.status == WorkspaceArtifactStatus.READY for artifact in chart_artifacts)
     assert all(Path(artifact.artifact_metadata["asset_path"]).exists() for artifact in chart_artifacts)
+    assert all(artifact.artifact_metadata["interpretation"]["summary"] for artifact in chart_artifacts)
 
     log = session.scalars(select(OperationLog).where(OperationLog.task_id == task.task_id, OperationLog.action == "report_draft_generated")).one()
     assert log.details["version"] == 1
@@ -224,7 +231,14 @@ def test_generate_report_draft_creates_versioned_markdown_artifacts_and_updates_
     with zipfile.ZipFile(export_path) as archive:
         names = set(archive.namelist())
         assert {chart_svg, chart_data_file}.issubset(names)
-        assert json.loads(archive.read(chart_data_file).decode("utf-8"))["chart_id"] == first_chart["chart_id"]
+        manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+        draft_snapshot = json.loads(archive.read("draft.json").decode("utf-8"))
+        chart_asset_snapshot = json.loads(archive.read(chart_data_file).decode("utf-8"))
+        assert manifest["provenance_counts"]["chart_interpretation_count"] == body["chart_count"]
+        assert manifest["chart_interpretations"][0]["summary"] == first_chart["interpretation"]["summary"]
+        assert draft_snapshot["chart_suggestions"][0]["interpretation"]["summary"] == first_chart["interpretation"]["summary"]
+        assert chart_asset_snapshot["chart_id"] == first_chart["chart_id"]
+        assert chart_asset_snapshot["interpretation"]["summary"] == first_chart["interpretation"]["summary"]
     if export_path and export_path.exists():
         export_path.unlink()
     app.dependency_overrides.clear()
