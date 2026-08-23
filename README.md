@@ -1,11 +1,12 @@
 # 行业信息助手
 
-本项目是行业信息助手的前后端骨架，已覆盖 V1 研究任务创建、Shared Workspace 初始化、研究计划生成、用户确认、F3 资料接入、F4 证据池、F5 报告初稿生成、F6 引用溯源、F7 质量门禁、F8 人审修订、F9 版本导出、F10 博查资料发现、F11 资料质量增强、F12 资料发现导入护栏、F13 DOCX 发布级导出、F14 Agent 运行轨迹、F15 PDF/PPTX 发布级导出、F16 图表资产落地、F17 首页任务工作台，以及 V2-01 报告模板体系的本地联调路径。
+本项目是行业信息助手的前后端骨架，已覆盖 V1 研究任务创建、Shared Workspace 初始化、研究计划生成、用户确认、F3 资料接入、F4 证据池、F5 报告初稿生成、F6 引用溯源、F7 质量门禁、F8 人审修订、F9 版本导出、F10 博查资料发现、F11 资料质量增强、F12 资料发现导入护栏、F13 DOCX 发布级导出、F14 Agent 运行轨迹、F15 PDF/PPTX 发布级导出、F16 图表资产落地、F17 首页任务工作台，以及 V2-01 报告模板体系、V2-02 模板感知资料发现的本地联调路径。
 
 ## 当前边界
 
 - V1.0 已进入发布收口阶段，收口记录见 `specs/001-industry-assistant-first-phase/V1.0发布收口记录.md`。
 - V2-01 报告模板体系已支持 `行业进入研究`、`竞品扫描`、`政策影响分析` 三类模板，任务创建、报告生成、图表建议、草稿元数据和前端展示均会携带模板信息。
+- V2-02 模板感知资料发现已支持按报告模板生成资料发现建议词、模板主题、优先来源、博查 boost 查询和候选模板匹配评分。
 - 当前 `ChiefArchitect` 已从固定占位向百炼真实 LLM 接入推进，六个 Agent 统一走百炼兼容 API。
 - 当前 `TaskRunner` 已有同步边界，默认使用 `TASK_RUNNER=sync`；Celery + Redis 生产队列仍为后续增强。
 - F3 资料接入已支持指定 URL、白名单 URL、批量 URL、授权文件上传、来源合规拦截、来源去重、原始快照、规范化文档和失败来源清单。
@@ -21,7 +22,7 @@
 
 ## 下一阶段
 
-V2 已从 `V2-01 报告模板体系` 开始推进。下一步可以在模板体系基础上增强模板专属资料发现 query、交互式图谱和更多图表版式。
+V2 已从 `V2-01 报告模板体系` 和 `V2-02 模板感知资料发现` 开始推进。下一步可以在模板体系基础上增强交互式图谱和更多图表版式。
 
 ## 环境要求
 
@@ -117,10 +118,13 @@ AgentRun 仅保存输入/输出摘要、状态、失败原因和交接对象；�
 
 资料接入页新增博查资料发现工作台，用于把公开网页搜索结果变成候选来源，再由用户勾选导入现有 Source Ingestion 链路。候选会按官方、监管、协会、交易所、可信出版方和低质域名规则重排；推荐来源默认勾选，一般公开网页需人工确认后导入。搜索摘要只作为来源线索，Evidence 仍以实际抓取解析正文为准。
 
+V2-02 后，资料发现会读取任务报告模板生成建议搜索词、模板主题、优先来源和模板感知 boost 查询。候选质量画像会记录模板匹配分和命中的模板主题，发现运行、artifact、操作日志和 AgentRun 摘要也会保留模板上下文。
+
 相关接口：
 
 - `GET /api/v1/research-tasks/{task_id}/sources/discovery-runs`
 - `GET /api/v1/research-tasks/{task_id}/sources/discovery-candidates`
+- `GET /api/v1/research-tasks/{task_id}/sources/discovery-suggestions`
 - `POST /api/v1/research-tasks/{task_id}/sources/discover`
 - `POST /api/v1/research-tasks/{task_id}/sources/import-discovered`
 

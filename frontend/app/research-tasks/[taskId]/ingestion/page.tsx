@@ -16,6 +16,7 @@ import {
   getSharedWorkspace,
   getSourceDiscoveryCandidates,
   getSourceDiscoveryRuns,
+  getSourceDiscoverySuggestions,
   getSourcePolicy,
   getSourcesForTask
 } from "../../../../lib/api-client";
@@ -29,6 +30,7 @@ import type {
   SharedWorkspace,
   SourceDiscoveryCandidate,
   SourceDiscoveryRun,
+  SourceDiscoverySuggestion,
   SourcePolicyRead
 } from "../../../../lib/types";
 
@@ -40,13 +42,14 @@ export default async function ResearchTaskIngestionPage({ params }: { params: Pr
   const isPlanConfirmed = latestPlan?.status === "confirmed";
   const isWorkspaceReady = workspace?.init_status === "ready";
   const isReadyForIngestion = ["ready_for_ingestion", "ingesting"].includes(task.status) && isPlanConfirmed && isWorkspaceReady;
-  const [sources, policy, evidence, latestDraft, discoveryCandidates, discoveryRuns] = await Promise.all([
+  const [sources, policy, evidence, latestDraft, discoveryCandidates, discoveryRuns, discoverySuggestion] = await Promise.all([
     loadSources(task.task_id),
     loadSourcePolicy(),
     loadEvidence(task.task_id),
     loadLatestDraft(task.task_id),
     loadDiscoveryCandidates(task.task_id),
-    loadDiscoveryRuns(task.task_id)
+    loadDiscoveryRuns(task.task_id),
+    loadDiscoverySuggestion(task.task_id)
   ]);
   const canExtractEvidence = isReadyForIngestion && sources.some((source) => source.status === "ready");
   const canGenerateDraft = isReadyForIngestion && evidence.length > 0;
@@ -118,6 +121,7 @@ export default async function ResearchTaskIngestionPage({ params }: { params: Pr
             policy={policy}
             initialDiscoveryCandidates={discoveryCandidates}
             initialDiscoveryRuns={discoveryRuns}
+            discoverySuggestion={discoverySuggestion}
           />
           <EvidenceWorkbench taskId={task.task_id} canExtract={canExtractEvidence} initialEvidence={evidence} sources={sources} />
           <ReportDraftWorkbench taskId={task.task_id} canGenerate={canGenerateDraft} evidenceCount={evidence.length} initialDraft={latestDraft} />
@@ -156,6 +160,17 @@ async function loadDiscoveryRuns(taskId: string): Promise<SourceDiscoveryRun[]> 
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return [];
+    }
+    throw error;
+  }
+}
+
+async function loadDiscoverySuggestion(taskId: string): Promise<SourceDiscoverySuggestion | null> {
+  try {
+    return await getSourceDiscoverySuggestions(taskId);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return null;
     }
     throw error;
   }
