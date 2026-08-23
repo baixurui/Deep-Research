@@ -375,6 +375,8 @@ def build_claims(section_id: str, evidence: list[Evidence], evidence_aliases: di
                 "evidence_ids": [str(item.evidence_id)],
             }
         )
+    if not claims and section_id == "scope_method":
+        return claims
     if not claims:
         claims.append(
             {
