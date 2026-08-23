@@ -7,8 +7,9 @@
 - V1.0 已进入发布收口阶段，收口记录见 `specs/001-industry-assistant-first-phase/V1.0发布收口记录.md`。
 - V2-01 报告模板体系已支持 `行业进入研究`、`竞品扫描`、`政策影响分析` 三类模板，任务创建、报告生成、图表建议、草稿元数据和前端展示均会携带模板信息。
 - V2-02 模板感知资料发现已支持按报告模板生成资料发现建议词、模板主题、优先来源、博查 boost 查询和候选模板匹配评分。
-- V2-03 交互式证据图谱已支持把报告章节、Claim、Evidence、Source 和补证缺口投影为可筛选图谱，并复用 CitationTrace 标记直接支撑、弱证据、缺证、来源不可复查和未溯源链路。
-- V2-04 图谱导出与交付包集成已支持在版本导出 ZIP 中默认纳入 `evidence-map.json` 和 `evidence-map.svg`，并在 manifest、artifact 清单和前端导出选项中追踪图谱快照。
+- V2-03 交互式证据图谱已支持把任务上下文、报告草稿、章节、Claim、Evidence、Source、Chart、实体和补证缺口投影为可筛选图谱，并复用 CitationTrace 标记直接支撑、弱证据、缺证、来源不可复查和未溯源链路。
+- V2-03 知识图谱已支持持久化 `knowledge_graphs`、`knowledge_graph_nodes` 和 `knowledge_graph_edges`，接口与前端主视图已转为三元组模型，提供 subject/predicate/object、证据 ID、来源 ID、溯源、关系状态、图谱指纹和重建接口。
+- V2-04 图谱导出与交付包集成已支持在版本导出 ZIP 中默认纳入 `evidence-map.json`/`evidence-map.svg` 和 `knowledge-graph.json`/`knowledge-graph.svg`，并在 manifest、artifact 清单和前端导出选项中分别追踪两类图谱快照。
 - V2-05 模板图表库已支持把图表 recipe 从报告生成服务提升为后端目录，提供 `GET /api/v1/report-chart-recipes` 查询接口，并在报告初稿页展示模板期望图表、已生成资产、待补数据状态和 SVG/JSON 下载入口。
 - V2-06 图表解释增强已支持为每个生成图表写入结构化 `interpretation`，包含解读摘要、关键观察、复核提示和数据画像，并进入图表 JSON、报告 Markdown、导出 manifest、PPTX 图表页和前端图表库。
 - V2-07 图表编辑增强已支持在模板图表库内编辑图表标题、类型、说明、数据点和解释，保存后重写草稿、图表 SVG/JSON、报告 Markdown、导出 manifest，并记录编辑版本和操作日志。
@@ -92,6 +93,12 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 - `GET /api/v1/research-tasks/{task_id}/evidence-map/latest`
 - `GET /api/v1/research-tasks/{task_id}/drafts/{draft_id}/evidence-map`
 
+知识图谱相关接口：
+
+- `GET /api/v1/research-tasks/{task_id}/knowledge-graph/latest`
+- `GET /api/v1/research-tasks/{task_id}/drafts/{draft_id}/knowledge-graph`
+- `POST /api/v1/research-tasks/{task_id}/drafts/{draft_id}/knowledge-graph/rebuild`
+
 引用溯源相关接口：
 
 - `GET /api/v1/research-tasks/{task_id}/drafts/{draft_id}/citations`
@@ -117,7 +124,7 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 - `POST /api/v1/research-tasks/{task_id}/drafts/{draft_id}/exports`
 - `GET /api/v1/research-tasks/{task_id}/exports/{export_id}/download`
 
-创建版本导出时，`export_format` 支持 `markdown_zip`、`docx_zip`、`pdf_zip` 和 `pptx_zip`。前端默认创建 `DOCX 发布包`，也可切换到 `PDF 发布包`、`PPTX 汇报包` 或 `Markdown ZIP`。下载结果仍为可追溯 ZIP，包内包含主交付物、`report.md`、`charts/` 图表资产和已勾选的追溯快照；V2-04 后默认同时纳入证据图谱 JSON/SVG 快照，V2-06 后图表 JSON 和 manifest 会包含结构化图表解释，V2-07 后会包含图表编辑版本和最后编辑信息。
+创建版本导出时，`export_format` 支持 `markdown_zip`、`docx_zip`、`pdf_zip` 和 `pptx_zip`。前端默认创建 `DOCX 发布包`，也可切换到 `PDF 发布包`、`PPTX 汇报包` 或 `Markdown ZIP`。下载结果仍为可追溯 ZIP，包内包含主交付物、`report.md`、`charts/` 图表资产和已勾选的追溯快照；V2-04 后默认同时纳入证据图谱与知识图谱 JSON/SVG 快照，可分别通过 `include_evidence_map` 和 `include_knowledge_graph` 关闭；V2-06 后图表 JSON 和 manifest 会包含结构化图表解释，V2-07 后会包含图表编辑版本和最后编辑信息。
 
 Agent 运行轨迹相关接口：
 
@@ -181,7 +188,7 @@ pnpm dev
 
 确认研究计划后可访问：`http://127.0.0.1:3000/research-tasks/{task_id}/ingestion`。该页面同时包含资料接入工作台、证据池工作台和报告初稿入口。
 
-生成报告初稿后可访问：`http://127.0.0.1:3000/research-tasks/{task_id}/draft`。该页面展示章节结构、Claim-Evidence 绑定、基础图表建议、图表解读、Markdown 预览、模板图表库、交互式证据图谱、引用溯源工作台、质量门禁工作台、人审修订工作台和版本导出工作台。
+生成报告初稿后可访问：`http://127.0.0.1:3000/research-tasks/{task_id}/draft`。该页面展示章节结构、Claim-Evidence 绑定、基础图表建议、图表解读、Markdown 预览、模板图表库、交互式证据图谱、完整知识图谱、引用溯源工作台、质量门禁工作台、人审修订工作台和版本导出工作台。完整知识图谱也可单独访问：`http://127.0.0.1:3000/research-tasks/{task_id}/knowledge-graph`。
 
 ## 前端测试和构建
 

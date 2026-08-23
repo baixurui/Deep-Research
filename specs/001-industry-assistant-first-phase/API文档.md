@@ -1005,6 +1005,52 @@ API 设计遵循以下原则：
 
 ---
 
+## 10B. 完整知识图谱
+
+### 查询任务最新知识图谱
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/knowledge-graph/latest`
+
+返回当前任务最新报告初稿对应的完整知识图谱。图谱包含任务上下文、草稿、章节、Claim、Evidence、Source、Chart、实体、关系和补证缺口。
+
+### 查询指定草稿知识图谱
+
+- **请求方式 (Method):** `GET`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/{draft_id}/knowledge-graph`
+
+该接口只读生成当前草稿的图谱投影，不会创建持久化图谱记录。
+
+### 重建并持久化指定草稿知识图谱
+
+- **请求方式 (Method):** `POST`
+- **请求路径 (Path):** `/api/v1/research-tasks/{task_id}/drafts/{draft_id}/knowledge-graph/rebuild`
+- **Content-Type:** `application/json`
+
+请求体：
+
+```json
+{
+  "force": false,
+  "created_by": "local-user"
+}
+```
+
+响应返回 `created` 和 `graph`。`force=false` 且图谱指纹未变化时复用现有快照；历史快照缺少数据库持久化记录时，会自动补写节点和关系。
+
+知识图谱响应核心字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `graph_id` | uuid/null | 持久化图谱 ID；只读投影尚未持久化时为空 |
+| `graph_version` | string | 图谱版本，例如 `knowledge_graph_triples_v1` |
+| `graph_fingerprint` | string | 当前任务和草稿内容的稳定指纹 |
+| `enrichment_mode` | string | 当前实体和关系增强模式 |
+| `nodes` | array | 上下文、草稿、章节、Claim、Evidence、Source、Chart、实体和缺口节点 |
+| `edges` | array | 支撑、溯源、实体提及、图表关联和上下文关系 |
+| `triples` | array | 由关系映射而成的三元组列表，包含 subject / predicate / object、状态、证据 ID、来源 ID、溯源和元数据 |
+| `summary` | object | 节点、关系、风险、覆盖率和节点类型统计 |
+
 ## 14. 版本导出
 
 ### 查询指定草稿版本导出记录
@@ -1039,7 +1085,8 @@ API 设计遵循以下原则：
   "include_human_review": true,
   "include_evidence": true,
   "include_sources": true,
-  "include_evidence_map": true
+  "include_evidence_map": true,
+  "include_knowledge_graph": true
 }
 ```
 
@@ -1084,11 +1131,12 @@ API 设计遵循以下原则：
 - `export_format=pdf_zip` 时，ZIP 固定包含 `report.pdf`、`report.md`、`manifest.json`、`draft.json` 和 `task.json`；其中 `report.pdf` 为后端生成的合法 PDF 字节流。
 - `export_format=pptx_zip` 时，ZIP 固定包含 `report.pptx`、`report.md`、`manifest.json`、`draft.json` 和 `task.json`；其中 `report.pptx` 为合法 Office Open XML 演示文稿。
 - 若报告草稿已生成图表资产，ZIP 还会包含 `charts/{chart_id}.svg` 和 `charts/{chart_id}.json`。
-- 勾选对应选项后，ZIP 还会包含 `citations.json`、`quality-review.json`、`human-review.json`、`evidence.json`、`sources.json`、`evidence-map.json` 和 `evidence-map.svg`。
+- 勾选对应选项后，ZIP 还会包含 `citations.json`、`quality-review.json`、`human-review.json`、`evidence.json`、`sources.json`、`evidence-map.json`、`evidence-map.svg`、`knowledge-graph.json` 和 `knowledge-graph.svg`。
 - `include_evidence_map` 默认 `true`；`evidence-map.json` 为 V2-03 图谱投影快照，`evidence-map.svg` 为可离线查看的静态图谱。
+- `include_knowledge_graph` 默认 `true`；`knowledge-graph.json` 为完整知识图谱快照，`knowledge-graph.svg` 为可离线查看的静态图谱。关闭后不写入这两个文件，manifest 中 `knowledge_graph.included=false`，对应 provenance 计数为 0。
 - `manifest.provenance_counts` 会记录证据图谱节点数和链路数；`manifest.evidence_map` 会记录图谱是否纳入、节点数、链路数、引用覆盖率和直接支撑率。
 - V2-06 后，`manifest.provenance_counts.chart_interpretation_count` 会记录纳入解释摘要的图表数量，`manifest.chart_interpretations` 会列出每个图表的 `chart_id`、标题、类型、解释摘要、观察数量、复核提示数量和解释生成器版本。V2-07 后，`chart_interpretations[]` 同时包含 `edit_revision`、`last_edited_at` 和 `last_edited_by`。
-- `manifest.deliverables` 会声明主交付文件；`included_artifacts` 中主交付物的 `kind` 分别为 `report_markdown`、`report_docx`、`report_pdf` 或 `report_pptx`，图表文件的 `kind` 为 `chart_svg` 或 `chart_data`，证据图谱文件的 `kind` 为 `evidence_map_snapshot` 或 `evidence_map_svg`。
+- `manifest.deliverables` 会声明主交付文件；`included_artifacts` 中主交付物的 `kind` 分别为 `report_markdown`、`report_docx`、`report_pdf` 或 `report_pptx`，图表文件的 `kind` 为 `chart_svg` 或 `chart_data`，证据图谱文件的 `kind` 为 `evidence_map_snapshot` 或 `evidence_map_svg`，完整知识图谱文件的 `kind` 为 `knowledge_graph_snapshot` 或 `knowledge_graph_svg`。
 - 创建成功后写入 `version_export_package` artifact 和 `version_export_created` 操作日志。
 - ZIP 文件写入后端 `storage/exports/{task_id}/`，`markdown_zip` 文件名为 `report-v{version}-{export_id}.zip`，`docx_zip` 文件名为 `report-v{version}-docx-{export_id}.zip`，`pdf_zip` 文件名为 `report-v{version}-pdf-{export_id}.zip`，`pptx_zip` 文件名为 `report-v{version}-pptx-{export_id}.zip`，该目录不进入 Git。
 

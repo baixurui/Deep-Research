@@ -49,6 +49,7 @@ class SharedWorkspace(Base):
     human_reviews: Mapped[list["HumanReview"]] = relationship(back_populates="workspace", cascade="all, delete-orphan")
     export_records: Mapped[list["ExportRecord"]] = relationship(back_populates="workspace", cascade="all, delete-orphan")
     artifacts: Mapped[list["WorkspaceArtifact"]] = relationship(back_populates="workspace", cascade="all, delete-orphan")
+    knowledge_graphs: Mapped[list["KnowledgeGraph"]] = relationship(back_populates="workspace", cascade="all, delete-orphan")
 
     def __init__(self, **kwargs):
         kwargs.setdefault("pool_statuses", default_pool_statuses())
@@ -72,3 +73,4 @@ from app.models.review_record import ReviewRecord
 from app.models.human_review import HumanReview
 from app.models.export_record import ExportRecord
 from app.models.workspace_artifact import WorkspaceArtifact
+from app.models.knowledge_graph import KnowledgeGraph

@@ -1,20 +1,31 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.api.v1.dependencies import get_db
 from app.main import app
 from app.models.agent_run import AgentRun
 from app.models.citation_trace import CitationTrace
+from app.models.enums import ConfirmationAction, ExportFormat, HumanReviewRevisionMode, HumanReviewStatus, PlanStatus, QualityReviewStatus, SourceDiscoveryCandidateStatus, SourceDiscoveryRunStatus, WorkspaceArtifactStatus
 from app.models.evidence import Evidence
 from app.models.export_record import ExportRecord
+from app.models.human_review import HumanReview
+from app.models.knowledge_graph import KnowledgeGraph, KnowledgeGraphEdgeRecord, KnowledgeGraphNodeRecord
+from app.models.operation_log import OperationLog
+from app.models.plan_confirmation import PlanConfirmation
 from app.models.report_draft import ReportDraft
 from app.models.research_plan import ResearchPlan
 from app.models.research_task import ResearchTask
+from app.models.shared_workspace import SharedWorkspace
+from app.models.source_discovery import SourceDiscoveryCandidate, SourceDiscoveryRun
 from app.models.review_record import ReviewRecord
 from app.models.source import Source
+from app.models.workspace_artifact import WorkspaceArtifact
+from tests.api.test_citation_traces import create_task_workspace_and_draft
 
 client = TestClient(app)
 
@@ -334,3 +345,249 @@ def test_create_research_task_validates_required_fields(session):
     assert response.status_code == 422
 
     app.dependency_overrides.clear()
+
+
+def test_delete_research_task_removes_related_rows_and_storage(session, tmp_path, monkeypatch):
+    app.dependency_overrides[get_db] = get_test_db(session)
+    storage_root = tmp_path / "storage"
+    monkeypatch.setattr("app.services.research_task_service.resolve_storage_root", lambda: storage_root)
+
+    try:
+        task, draft, evidence_map = create_task_workspace_and_draft(session)
+        task_id = task.task_id
+        workspace_id = task.workspace.workspace_id
+        source = evidence_map["direct"].source
+
+        plan = ResearchPlan(task=task, status=PlanStatus.CONFIRMED)
+        plan_confirmation = PlanConfirmation(
+            task=task,
+            plan=plan,
+            action=ConfirmationAction.CONFIRM,
+            comment="ok",
+            confirmed_by="reviewer-1",
+        )
+        review_record = ReviewRecord(
+            workspace=task.workspace,
+            task=task,
+            draft=draft,
+            status=QualityReviewStatus.PASSED,
+            score=92,
+            decision_reason="pass",
+            citation_coverage_percent=100,
+            direct_support_percent=100,
+            weak_support_percent=0,
+            claim_count=1,
+            citation_count=1,
+            blocker_count=0,
+            warning_count=0,
+            input_fingerprint="review-fingerprint",
+            thresholds={"min_citation_coverage_percent": 85},
+            checks=[],
+            findings=[],
+            section_reviews=[],
+            required_actions=[],
+            created_by="critic-1",
+        )
+        human_review = HumanReview(
+            workspace=task.workspace,
+            task=task,
+            source_draft=draft,
+            result_draft=None,
+            quality_review=None,
+            status=HumanReviewStatus.APPLIED,
+            revision_mode=HumanReviewRevisionMode.MANUAL_EDIT,
+            reviewer_id="reviewer-1",
+            section_id="summary",
+            instruction="revise summary",
+            original_section_snapshot={},
+            revised_section_snapshot={},
+            required_actions_snapshot=[],
+            change_summary="applied",
+            created_by="reviewer-1",
+        )
+        export_record = ExportRecord(
+            workspace=task.workspace,
+            task=task,
+            draft=draft,
+            quality_review=None,
+            human_review=None,
+            status="ready",
+            export_format=ExportFormat.MARKDOWN_ZIP,
+            package_path=str(storage_root / "exports" / str(task.task_id) / "report.zip"),
+            package_size_bytes=128,
+            package_checksum="a" * 64,
+            manifest={"manifest_version": "test"},
+            included_artifacts=[],
+            export_metadata={"generated_by": "test"},
+            created_by="exporter-1",
+        )
+        agent_run = AgentRun(task=task, agent_id="ChiefArchitect", status="succeeded")
+        citation_trace = CitationTrace(
+            workspace=task.workspace,
+            task=task,
+            draft=draft,
+            evidence=evidence_map["direct"],
+            source=source,
+            citation_key="summary-C1::test",
+            citation_label="R1.1",
+            section_id="summary",
+            section_title="摘要",
+            claim_id="summary-C1",
+            claim_type="fact",
+            claim_text="市场规模达到 1.2 万亿元。",
+            claim_status="supported",
+            support_status="direct_support",
+            support_score=90,
+            support_reason="direct evidence",
+            quote_excerpt="2024 年市场规模达到 1.2 万亿元。",
+            source_location="第1行",
+            source_name="样例来源",
+            source_snapshot={"source_name": "样例来源"},
+            evidence_snapshot={"subject": "市场规模"},
+            sort_order=1,
+            created_by="trace-user",
+        )
+        source_run = SourceDiscoveryRun(
+            workspace=task.workspace,
+            task=task,
+            provider="bocha",
+            status=SourceDiscoveryRunStatus.COMPLETED,
+            query="新能源",
+            freshness=None,
+            requested_count=5,
+            returned_count=1,
+            imported_count=1,
+            failed_count=0,
+            search_summary="summary",
+            raw_response={"items": []},
+            run_metadata={"created_by": "user-1"},
+            created_by="user-1",
+        )
+        source_candidate = SourceDiscoveryCandidate(
+            run=source_run,
+            workspace=task.workspace,
+            task=task,
+            status=SourceDiscoveryCandidateStatus.CANDIDATE,
+            title="候选来源",
+            url="https://example.com/candidate",
+            normalized_url="https://example.com/candidate",
+            site_name="Example",
+            snippet="snippet",
+            summary="summary",
+            published_at=None,
+            rank=1,
+            score=80,
+            source_tier_hint="tier_3",
+            license_status_hint="public",
+            import_error=None,
+            raw_candidate={"title": "候选来源"},
+            candidate_metadata={"created_by": "user-1"},
+            created_by="user-1",
+        )
+        artifact = WorkspaceArtifact(
+            workspace=task.workspace,
+            task=task,
+            artifact_type="knowledge_graph_snapshot",
+            owner_agent_id="LeadWriter",
+            status=WorkspaceArtifactStatus.READY,
+            artifact_metadata={"snapshot_path": str(storage_root / "knowledge-graphs" / str(task.task_id) / "snapshot.json")},
+        )
+        graph = KnowledgeGraph(
+            workspace=task.workspace,
+            task=task,
+            draft=draft,
+            snapshot_artifact=artifact,
+            draft_version=draft.version,
+            graph_version="knowledge_graph_v1",
+            graph_fingerprint="f" * 64,
+            generated_at=datetime.now(timezone.utc),
+            enrichment_mode="rule_based",
+            warnings=[],
+            summary={"node_count": 1, "edge_count": 1, "entity_count": 0, "relation_count": 1, "chart_count": 0},
+            created_by="graph-user",
+        )
+        KnowledgeGraphNodeRecord(
+            graph=graph,
+            node_key="node-1",
+            node_type="claim",
+            entity_id=None,
+            label="Claim",
+            title="Claim",
+            subtitle=None,
+            status="ready",
+            score=100,
+            group_name=None,
+            aliases=[],
+            provenance=[],
+            node_metadata={},
+        )
+        KnowledgeGraphEdgeRecord(
+            graph=graph,
+            edge_key="edge-1",
+            source_node_key="node-1",
+            target_node_key="node-1",
+            edge_type="supports",
+            status="ready",
+            label="supports",
+            score=100,
+            edge_metadata={},
+        )
+
+        session.add_all(
+            [
+                plan,
+                plan_confirmation,
+                review_record,
+                human_review,
+                export_record,
+                agent_run,
+                citation_trace,
+                source_run,
+                source_candidate,
+                artifact,
+                graph,
+            ]
+        )
+        session.commit()
+
+        source_dir = storage_root / "sources" / str(task_id) / str(source.source_id)
+        report_dir = storage_root / "reports" / str(task_id)
+        chart_dir = storage_root / "charts" / str(task_id) / f"draft-v{draft.version}"
+        export_dir = storage_root / "exports" / str(task_id)
+        knowledge_graph_dir = storage_root / "knowledge-graphs" / str(task_id)
+        for directory, filename in [
+            (source_dir, "parsed.md"),
+            (report_dir, f"draft-v{draft.version}.md"),
+            (chart_dir, "chart-1.svg"),
+            (export_dir, "report.zip"),
+            (knowledge_graph_dir, "snapshot.json"),
+        ]:
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / filename).write_text("test", encoding="utf-8")
+
+        response = client.delete(f"/api/v1/research-tasks/{task_id}")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["task_id"] == str(task_id)
+        assert body["status"] == "deleted"
+        assert body["message"] == "research task permanently deleted"
+
+        session.expire_all()
+        assert session.get(ResearchTask, task_id) is None
+        assert session.get(SharedWorkspace, workspace_id) is None
+
+        for model in [ResearchPlan, Source, SourceDiscoveryRun, Evidence, ReportDraft, CitationTrace, ReviewRecord, HumanReview, ExportRecord, AgentRun, WorkspaceArtifact, KnowledgeGraph]:
+            assert session.scalars(select(model).where(model.task_id == task_id)).all() == []
+        assert session.scalars(select(PlanConfirmation).where(PlanConfirmation.task_id == task_id)).all() == []
+        assert session.scalars(select(SourceDiscoveryCandidate).where(SourceDiscoveryCandidate.task_id == task_id)).all() == []
+        assert session.scalars(select(KnowledgeGraphNodeRecord)).all() == []
+        assert session.scalars(select(KnowledgeGraphEdgeRecord)).all() == []
+
+        assert not source_dir.exists()
+        assert not report_dir.exists()
+        assert not chart_dir.parent.exists()
+        assert not export_dir.exists()
+        assert not knowledge_graph_dir.exists()
+    finally:
+        app.dependency_overrides.clear()

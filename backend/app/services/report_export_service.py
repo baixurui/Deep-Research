@@ -28,6 +28,7 @@ from app.models.workspace_artifact import WorkspaceArtifact
 from app.services.agent_run_service import AgentRunService
 from app.services.citation_trace_service import evidence_snapshot, source_snapshot
 from app.services.evidence_map_service import EvidenceMapResult, EvidenceMapService
+from app.services.knowledge_graph_service import KnowledgeGraphResult, KnowledgeGraphService, build_knowledge_graph_svg, knowledge_graph_snapshot
 from app.services.source_ingestion_service import resolve_storage_root
 
 EXPORT_GENERATOR_VERSION = "traceable_version_export_v2"
@@ -57,6 +58,7 @@ class ExportOptions:
     include_evidence: bool = True
     include_sources: bool = True
     include_evidence_map: bool = True
+    include_knowledge_graph: bool = True
 
 
 @dataclass(frozen=True)
@@ -159,6 +161,7 @@ class ReportExportService:
         evidence = self._load_evidence_for_export(task_id, draft, traces)
         sources = self._load_sources_for_export(task_id, traces, evidence)
         evidence_map = EvidenceMapService(self.session).get_map(task_id, draft.draft_id)
+        knowledge_graph = KnowledgeGraphService(self.session).get_graph(task_id, draft.draft_id)
         export_id = uuid4()
         created_at = utc_now_iso()
         package_path = self._package_path(task_id, draft.version, export_id, options.export_format)
@@ -173,6 +176,7 @@ class ReportExportService:
             evidence=evidence,
             sources=sources,
             evidence_map=evidence_map,
+            knowledge_graph=knowledge_graph,
             options=options,
             created_by=created_by,
             created_at=created_at,
@@ -187,6 +191,7 @@ class ReportExportService:
             evidence=evidence if options.include_evidence else [],
             sources=sources if options.include_sources else [],
             evidence_map=evidence_map if options.include_evidence_map else None,
+            knowledge_graph=knowledge_graph,
             options=options,
         )
         package_path.parent.mkdir(parents=True, exist_ok=True)
@@ -414,6 +419,7 @@ def build_manifest(
     evidence: list[Evidence],
     sources: list[Source],
     evidence_map: EvidenceMapResult,
+    knowledge_graph: KnowledgeGraphResult,
     options: ExportOptions,
     created_by: str,
     created_at: str,
@@ -452,6 +458,11 @@ def build_manifest(
             "source_count": len(sources) if options.include_sources else 0,
             "evidence_map_node_count": evidence_map.summary["node_count"] if options.include_evidence_map else 0,
             "evidence_map_edge_count": evidence_map.summary["edge_count"] if options.include_evidence_map else 0,
+            "knowledge_graph_node_count": knowledge_graph.summary["node_count"] if options.include_knowledge_graph else 0,
+            "knowledge_graph_edge_count": knowledge_graph.summary["edge_count"] if options.include_knowledge_graph else 0,
+            "knowledge_graph_triple_count": knowledge_graph.summary["triple_count"] if options.include_knowledge_graph else 0,
+            "knowledge_graph_entity_count": knowledge_graph.summary["entity_count"] if options.include_knowledge_graph else 0,
+            "knowledge_graph_relation_count": knowledge_graph.summary["relation_count"] if options.include_knowledge_graph else 0,
             "chart_interpretation_count": len(chart_interpretations),
         },
         "chart_interpretations": chart_interpretations,
@@ -461,6 +472,17 @@ def build_manifest(
             "edge_count": evidence_map.summary["edge_count"],
             "citation_coverage_percent": evidence_map.summary["citation_coverage_percent"],
             "direct_support_percent": evidence_map.summary["direct_support_percent"],
+        },
+        "knowledge_graph": {
+            "included": options.include_knowledge_graph,
+            "draft_id": str(knowledge_graph.draft_id),
+            "node_count": knowledge_graph.summary["node_count"],
+            "edge_count": knowledge_graph.summary["edge_count"],
+            "triple_count": knowledge_graph.summary["triple_count"],
+            "entity_count": knowledge_graph.summary["entity_count"],
+            "relation_count": knowledge_graph.summary["relation_count"],
+            "citation_coverage_percent": knowledge_graph.summary["citation_coverage_percent"],
+            "direct_support_percent": knowledge_graph.summary["direct_support_percent"],
         },
         "deliverables": deliverables_for_export_format(options.export_format),
         "options": export_options_dict(options),
@@ -478,6 +500,7 @@ def build_zip_files(
     evidence: list[Evidence],
     sources: list[Source],
     evidence_map: EvidenceMapResult | None,
+    knowledge_graph: KnowledgeGraphResult,
     options: ExportOptions,
 ) -> dict[str, ExportFileContent]:
     files: dict[str, ExportFileContent] = {
@@ -507,6 +530,10 @@ def build_zip_files(
         evidence_map_data = evidence_map_snapshot(evidence_map)
         files["evidence-map.json"] = json_dump(evidence_map_data)
         files["evidence-map.svg"] = build_evidence_map_svg(evidence_map)
+    if options.include_knowledge_graph:
+        knowledge_graph_data = knowledge_graph_snapshot(knowledge_graph)
+        files["knowledge-graph.json"] = json_dump(knowledge_graph_data)
+        files["knowledge-graph.svg"] = build_knowledge_graph_svg(knowledge_graph)
     return files
 
 
@@ -544,6 +571,8 @@ def artifact_kind_for_file(name: str) -> str:
         "sources.json": "source_snapshot",
         "evidence-map.json": "evidence_map_snapshot",
         "evidence-map.svg": "evidence_map_svg",
+        "knowledge-graph.json": "knowledge_graph_snapshot",
+        "knowledge-graph.svg": "knowledge_graph_svg",
     }.get(name, "export_file")
 
 
@@ -1658,6 +1687,7 @@ def export_options_dict(options: ExportOptions) -> dict:
         "include_evidence": options.include_evidence,
         "include_sources": options.include_sources,
         "include_evidence_map": options.include_evidence_map,
+        "include_knowledge_graph": options.include_knowledge_graph,
     }
 
 

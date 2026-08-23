@@ -38,6 +38,7 @@ class ReportExportCreateRequest(SchemaBase):
     include_evidence: bool = True
     include_sources: bool = True
     include_evidence_map: bool = True
+    include_knowledge_graph: bool = True
 
 
 class ReportExportCreateResult(SchemaBase):

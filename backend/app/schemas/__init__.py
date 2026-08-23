@@ -21,7 +21,7 @@ from app.schemas.report_draft import (
     ReportDraftRead,
 )
 from app.schemas.report_template import ReportTemplateRead, ReportTemplateSectionRead
-from app.schemas.research_task import ResearchTaskCreate, ResearchTaskListItem, ResearchTaskRead
+from app.schemas.research_task import ResearchTaskCreate, ResearchTaskDeleteResult, ResearchTaskListItem, ResearchTaskRead
 from app.schemas.shared_workspace import SharedWorkspaceRead
 from app.schemas.source import (
     SourceBatchCreate,
@@ -51,6 +51,7 @@ __all__ = [
     "ReportTemplateRead",
     "ReportTemplateSectionRead",
     "ResearchTaskCreate",
+    "ResearchTaskDeleteResult",
     "ResearchTaskListItem",
     "ResearchTaskRead",
     "SchemaBase",
