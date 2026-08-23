@@ -1,6 +1,20 @@
 "use client";
 
-import { Archive, CheckCircle2, Download, FileArchive, FileJson2, FileText, History, Loader2, PackageCheck, ShieldCheck, XCircle } from "lucide-react";
+import {
+  Archive,
+  CheckCircle2,
+  Download,
+  FileArchive,
+  FileDown,
+  FileJson2,
+  FileText,
+  History,
+  Loader2,
+  PackageCheck,
+  Presentation,
+  ShieldCheck,
+  XCircle
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useState } from "react";
@@ -24,6 +38,8 @@ type IncludeOption = "include_citations" | "include_quality_review" | "include_h
 
 const exportFormatOptions: Array<{ value: ExportFormat; label: string; icon: ReactNode }> = [
   { value: "docx_zip", label: "DOCX 发布包", icon: <FileText className="size-4" /> },
+  { value: "pdf_zip", label: "PDF 发布包", icon: <FileDown className="size-4" /> },
+  { value: "pptx_zip", label: "PPTX 汇报包", icon: <Presentation className="size-4" /> },
   { value: "markdown_zip", label: "Markdown ZIP", icon: <FileArchive className="size-4" /> }
 ];
 
@@ -177,7 +193,7 @@ export function ReportExportWorkbench({ taskId, draft, qualityReviewResult, init
           </div>
 
           <Button className="h-12 gap-2 bg-blue-600 hover:bg-blue-700" disabled={pending || !draft || !canExport} onClick={submitExport}>
-            {pending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : exportFormat === "docx_zip" ? <FileText className="size-4" /> : <FileArchive className="size-4" />}
+            {pending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : exportFormatIcon(exportFormat)}
             创建版本包
           </Button>
         </div>
@@ -309,6 +325,19 @@ function Info({ label, value }: { label: string; value: string }) {
       <p className="mt-1 break-all text-slate-700">{value}</p>
     </div>
   );
+}
+
+function exportFormatIcon(format: ExportFormat): ReactNode {
+  if (format === "docx_zip") {
+    return <FileText className="size-4" />;
+  }
+  if (format === "pdf_zip") {
+    return <FileDown className="size-4" />;
+  }
+  if (format === "pptx_zip") {
+    return <Presentation className="size-4" />;
+  }
+  return <FileArchive className="size-4" />;
 }
 
 function formatBytes(value: number): string {

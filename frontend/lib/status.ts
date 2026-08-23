@@ -267,7 +267,9 @@ const exportStatusBadgeClasses: Record<ExportStatus, string> = {
 
 const exportFormatLabels: Record<ExportFormat, string> = {
   markdown_zip: "Markdown ZIP",
-  docx_zip: "DOCX 发布包"
+  docx_zip: "DOCX 发布包",
+  pdf_zip: "PDF 发布包",
+  pptx_zip: "PPTX 汇报包"
 };
 
 export function taskStatusLabel(status: TaskStatus): string {
