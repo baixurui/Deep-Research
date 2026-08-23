@@ -50,6 +50,7 @@ def create_report_export(
                 include_human_review=payload.include_human_review,
                 include_evidence=payload.include_evidence,
                 include_sources=payload.include_sources,
+                include_evidence_map=payload.include_evidence_map,
             ),
             created_by=payload.created_by,
         )

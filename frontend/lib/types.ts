@@ -693,6 +693,7 @@ export interface ReportExportCreateRequest {
   include_human_review?: boolean;
   include_evidence?: boolean;
   include_sources?: boolean;
+  include_evidence_map?: boolean;
 }
 
 export interface ReportExportCreateResult {

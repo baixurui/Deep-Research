@@ -10,6 +10,7 @@ import {
   FileText,
   History,
   Loader2,
+  Network,
   PackageCheck,
   Presentation,
   ShieldCheck,
@@ -34,7 +35,7 @@ type ReportExportWorkbenchProps = {
   canExport: boolean;
 };
 
-type IncludeOption = "include_citations" | "include_quality_review" | "include_human_review" | "include_evidence" | "include_sources";
+type IncludeOption = "include_citations" | "include_quality_review" | "include_human_review" | "include_evidence" | "include_sources" | "include_evidence_map";
 
 const exportFormatOptions: Array<{ value: ExportFormat; label: string; icon: ReactNode }> = [
   { value: "docx_zip", label: "DOCX 发布包", icon: <FileText className="size-4" /> },
@@ -48,7 +49,8 @@ const includeOptions: Array<{ key: IncludeOption; label: string; icon: ReactNode
   { key: "include_quality_review", label: "质量门禁", icon: <ShieldCheck className="size-4" /> },
   { key: "include_human_review", label: "人审修订", icon: <CheckCircle2 className="size-4" /> },
   { key: "include_evidence", label: "证据快照", icon: <FileText className="size-4" /> },
-  { key: "include_sources", label: "来源快照", icon: <Archive className="size-4" /> }
+  { key: "include_sources", label: "来源快照", icon: <Archive className="size-4" /> },
+  { key: "include_evidence_map", label: "证据图谱", icon: <Network className="size-4" /> }
 ];
 
 export function ReportExportWorkbench({ taskId, draft, qualityReviewResult, initialResult, initialHistory, canExport }: ReportExportWorkbenchProps) {
@@ -62,7 +64,8 @@ export function ReportExportWorkbench({ taskId, draft, qualityReviewResult, init
     include_quality_review: true,
     include_human_review: true,
     include_evidence: true,
-    include_sources: true
+    include_sources: true,
+    include_evidence_map: true
   });
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);

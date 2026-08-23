@@ -27,6 +27,7 @@ from app.models.source import Source
 from app.models.workspace_artifact import WorkspaceArtifact
 from app.services.agent_run_service import AgentRunService
 from app.services.citation_trace_service import evidence_snapshot, source_snapshot
+from app.services.evidence_map_service import EvidenceMapResult, EvidenceMapService
 from app.services.source_ingestion_service import resolve_storage_root
 
 EXPORT_GENERATOR_VERSION = "traceable_version_export_v2"
@@ -55,6 +56,7 @@ class ExportOptions:
     include_human_review: bool = True
     include_evidence: bool = True
     include_sources: bool = True
+    include_evidence_map: bool = True
 
 
 @dataclass(frozen=True)
@@ -156,6 +158,7 @@ class ReportExportService:
         human_review = self._latest_human_review_for_draft(task_id, draft.draft_id)
         evidence = self._load_evidence_for_export(task_id, draft, traces)
         sources = self._load_sources_for_export(task_id, traces, evidence)
+        evidence_map = EvidenceMapService(self.session).get_map(task_id, draft.draft_id)
         export_id = uuid4()
         created_at = utc_now_iso()
         package_path = self._package_path(task_id, draft.version, export_id, options.export_format)
@@ -169,6 +172,7 @@ class ReportExportService:
             traces=traces,
             evidence=evidence,
             sources=sources,
+            evidence_map=evidence_map,
             options=options,
             created_by=created_by,
             created_at=created_at,
@@ -182,6 +186,7 @@ class ReportExportService:
             human_review=human_review if options.include_human_review else None,
             evidence=evidence if options.include_evidence else [],
             sources=sources if options.include_sources else [],
+            evidence_map=evidence_map if options.include_evidence_map else None,
             options=options,
         )
         package_path.parent.mkdir(parents=True, exist_ok=True)
@@ -408,6 +413,7 @@ def build_manifest(
     traces: list[CitationTrace],
     evidence: list[Evidence],
     sources: list[Source],
+    evidence_map: EvidenceMapResult,
     options: ExportOptions,
     created_by: str,
     created_at: str,
@@ -443,6 +449,15 @@ def build_manifest(
             "citation_count": len(traces) if options.include_citations else 0,
             "evidence_count": len(evidence) if options.include_evidence else 0,
             "source_count": len(sources) if options.include_sources else 0,
+            "evidence_map_node_count": evidence_map.summary["node_count"] if options.include_evidence_map else 0,
+            "evidence_map_edge_count": evidence_map.summary["edge_count"] if options.include_evidence_map else 0,
+        },
+        "evidence_map": {
+            "included": options.include_evidence_map,
+            "node_count": evidence_map.summary["node_count"],
+            "edge_count": evidence_map.summary["edge_count"],
+            "citation_coverage_percent": evidence_map.summary["citation_coverage_percent"],
+            "direct_support_percent": evidence_map.summary["direct_support_percent"],
         },
         "deliverables": deliverables_for_export_format(options.export_format),
         "options": export_options_dict(options),
@@ -459,6 +474,7 @@ def build_zip_files(
     human_review: HumanReview | None,
     evidence: list[Evidence],
     sources: list[Source],
+    evidence_map: EvidenceMapResult | None,
     options: ExportOptions,
 ) -> dict[str, ExportFileContent]:
     files: dict[str, ExportFileContent] = {
@@ -484,6 +500,10 @@ def build_zip_files(
         files["evidence.json"] = json_dump([evidence_snapshot(item) for item in evidence])
     if sources:
         files["sources.json"] = json_dump([source_snapshot(item) for item in sources])
+    if evidence_map is not None:
+        evidence_map_data = evidence_map_snapshot(evidence_map)
+        files["evidence-map.json"] = json_dump(evidence_map_data)
+        files["evidence-map.svg"] = build_evidence_map_svg(evidence_map)
     return files
 
 
@@ -519,6 +539,8 @@ def artifact_kind_for_file(name: str) -> str:
         "human-review.json": "human_review_snapshot",
         "evidence.json": "evidence_snapshot",
         "sources.json": "source_snapshot",
+        "evidence-map.json": "evidence_map_snapshot",
+        "evidence-map.svg": "evidence_map_svg",
     }.get(name, "export_file")
 
 
@@ -562,6 +584,90 @@ def chart_asset_export_files(draft: ReportDraft) -> dict[str, ExportFileContent]
             seen_names.add(archive_name)
             files[archive_name] = resolved_path.read_bytes()
     return files
+
+
+def build_evidence_map_svg(evidence_map: EvidenceMapResult) -> str:
+    lane_x = {"section": 70, "claim": 290, "evidence": 510, "source_gap": 730}
+    lane_labels = {"section": "Section", "claim": "Claim", "evidence": "Evidence", "source_gap": "Source / Gap"}
+    node_width = 160
+    node_height = 54
+    row_gap = 82
+    positioned = []
+    lane_counts: dict[str, int] = {}
+    for node in evidence_map.nodes:
+        lane = "source_gap" if node.node_type in {"source", "gap"} else node.node_type
+        index = lane_counts.get(lane, 0)
+        lane_counts[lane] = index + 1
+        positioned.append((node, lane_x.get(lane, 70), 58 + index * row_gap))
+    node_by_id = {node.node_id: (node, x, y) for node, x, y in positioned}
+    height = max(360, max((y + node_height + 48 for _, _, y in positioned), default=360))
+    width = 930
+
+    lane_markup = "\n".join(
+        f'<text x="{x}" y="28" fill="#64748b" font-size="12" font-weight="700">{xml_text(label)}</text>'
+        f'<line x1="{x - 14}" y1="40" x2="{x - 14}" y2="{height - 24}" stroke="#e2e8f0" stroke-width="1"/>'
+        for lane, x in lane_x.items()
+        for label in [lane_labels[lane]]
+    )
+    edge_markup = []
+    for edge in evidence_map.edges:
+        source = node_by_id.get(edge.source_node_id)
+        target = node_by_id.get(edge.target_node_id)
+        if source is None or target is None:
+            continue
+        _, source_x, source_y = source
+        _, target_x, target_y = target
+        x1 = source_x + node_width
+        y1 = source_y + node_height / 2
+        x2 = target_x
+        y2 = target_y + node_height / 2
+        mid = max(32, (x2 - x1) / 2)
+        color = evidence_map_edge_color(edge.status)
+        edge_markup.append(
+            f'<path d="M {x1} {y1} C {x1 + mid} {y1}, {x2 - mid} {y2}, {x2} {y2}" fill="none" stroke="{color}" stroke-width="2" opacity="0.78"/>'
+        )
+
+    node_markup = []
+    for node, x, y in positioned:
+        node_markup.append(
+            f'<g>'
+            f'<rect x="{x}" y="{y}" width="{node_width}" height="{node_height}" rx="8" fill="{evidence_map_node_fill(node.node_type)}" stroke="{evidence_map_edge_color(node.status)}" stroke-width="1"/>'
+            f'<text x="{x + 10}" y="{y + 21}" fill="#0f172a" font-size="12" font-weight="700">{xml_text(short_text(node.title, 20))}</text>'
+            f'<text x="{x + 10}" y="{y + 40}" fill="#64748b" font-size="11">{xml_text(short_text(node.subtitle or node.status, 22))}</text>'
+            f'</g>'
+        )
+
+    summary = evidence_map.summary
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
+  <rect width="{width}" height="{height}" fill="#ffffff"/>
+  <text x="24" y="{height - 18}" fill="#64748b" font-size="11">Nodes {summary["node_count"]} · Edges {summary["edge_count"]} · Coverage {summary["citation_coverage_percent"]}% · Direct {summary["direct_support_percent"]}%</text>
+  {lane_markup}
+  {''.join(edge_markup)}
+  {''.join(node_markup)}
+</svg>"""
+
+
+def evidence_map_node_fill(node_type: str) -> str:
+    return {
+        "section": "#f8fafc",
+        "claim": "#ffffff",
+        "evidence": "#eff6ff",
+        "source": "#ecfdf5",
+        "gap": "#fffbeb",
+    }.get(node_type, "#ffffff")
+
+
+def evidence_map_edge_color(status: str) -> str:
+    return {
+        "direct_support": "#10b981",
+        "weak_support": "#f59e0b",
+        "missing_evidence": "#ef4444",
+        "source_unavailable": "#e11d48",
+        "untraced": "#94a3b8",
+        "ready": "#10b981",
+        "needs_evidence": "#f59e0b",
+        "failed": "#ef4444",
+    }.get(status, "#cbd5e1")
 
 
 def build_docx_report(*, task: ResearchTask, draft: ReportDraft, created_at: str) -> bytes:
@@ -1473,6 +1579,45 @@ def human_review_snapshot(review: HumanReview) -> dict:
     }
 
 
+def evidence_map_snapshot(evidence_map: EvidenceMapResult) -> dict:
+    return {
+        "task_id": str(evidence_map.task_id),
+        "draft_id": str(evidence_map.draft_id),
+        "draft_version": evidence_map.draft_version,
+        "report_template": evidence_map.report_template,
+        "template_name": evidence_map.template_name,
+        "summary": evidence_map.summary,
+        "nodes": [
+            {
+                "node_id": node.node_id,
+                "node_type": node.node_type,
+                "entity_id": node.entity_id,
+                "label": node.label,
+                "title": node.title,
+                "subtitle": node.subtitle,
+                "status": node.status,
+                "score": node.score,
+                "group": node.group,
+                "metadata": node.metadata,
+            }
+            for node in evidence_map.nodes
+        ],
+        "edges": [
+            {
+                "edge_id": edge.edge_id,
+                "source_node_id": edge.source_node_id,
+                "target_node_id": edge.target_node_id,
+                "edge_type": edge.edge_type,
+                "status": edge.status,
+                "label": edge.label,
+                "score": edge.score,
+                "metadata": edge.metadata,
+            }
+            for edge in evidence_map.edges
+        ],
+    }
+
+
 def export_options_dict(options: ExportOptions) -> dict:
     return {
         "export_format": options.export_format.value,
@@ -1482,6 +1627,7 @@ def export_options_dict(options: ExportOptions) -> dict:
         "include_human_review": options.include_human_review,
         "include_evidence": options.include_evidence,
         "include_sources": options.include_sources,
+        "include_evidence_map": options.include_evidence_map,
     }
 
 
@@ -1509,6 +1655,10 @@ def sha256_file(path: Path) -> str:
 
 def json_dump(value) -> str:
     return json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True, default=str)
+
+
+def short_text(value: str, limit: int) -> str:
+    return value if len(value) <= limit else f"{value[:limit]}..."
 
 
 def iso_or_none(value: datetime | None) -> str | None:
